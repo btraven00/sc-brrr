@@ -7,3 +7,4 @@ entrypoints:
   reference: baselines/reference.sh  # the exact-kNN reference, through the brrr driver
   n-clusters: metrics/clusters.py
   contract: metrics/contract.py
+  ari: metrics/ari.py
