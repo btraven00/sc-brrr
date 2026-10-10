@@ -188,9 +188,9 @@ metrics:
     primary: true
     higher_is_better: true
     unit: "[-1, 1]"
-    formula: "adjusted Rand index of C_a and C_ref"
+    formula: "adjusted Rand index of C_a (each replicate) and C_ref (the reference at seed 0), cells joined on id"
     source: metrics
-    status: planned
+    status: implemented
   - id: ari_lab
     name: ARI against the labels
     group: fidelity
@@ -230,7 +230,7 @@ metrics:
     unit: count
     formula: "| |unique(C_a)| - |unique(C_ref)| |"
     source: metrics
-    status: planned
+    status: implemented
 
   # --- resources -----------------------------------------------------------------
   - id: mem_peak_mb
@@ -312,9 +312,9 @@ metrics:
     primary: false
     higher_is_better: true
     unit: "[-1, 1]"
-    formula: "mean ARI over the 10 pairs of 5 same-seed replicates"
+    formula: "mean ARI over all pairs of the same-seed replicates (15 for 6); min and max in attrs"
     source: metrics
-    status: planned
+    status: implemented
   - id: rerun_ari_seeds
     name: Run-to-run ARI, different seeds
     group: reproducibility
@@ -322,9 +322,9 @@ metrics:
     primary: false
     higher_is_better: true
     unit: "[-1, 1]"
-    formula: "mean ARI over the 10 pairs of the seed 1..5 replicates"
+    formula: "mean ARI over all pairs of the one-seed-per-replicate set (10 for 5); on the reference (exact kNN, seeds 0-4) the noise floor for ari_ref"
     source: metrics
-    status: planned
+    status: implemented
   - id: rerun_edge_jaccard
     name: Run-to-run edge Jaccard
     group: reproducibility

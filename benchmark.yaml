@@ -54,7 +54,7 @@ stages:
     resources: {cores: 8, mem_mb: 6144, runtime: 5}
     modules:
       # Untimed: the exact kNN reference that every method's fidelity is scored against.
-      # Run once per size (seed 0), never ranked. Longer runtime (20 min): it is not a contender.
+      # Run once per size (seeds 0-4), never ranked. Longer runtime (20 min): it is not a contender.
       # Ours (baselines/reference.py, brrr driver): omni-scrna's knn.py can't select exact kNN.
       - id: reference
         name: "Reference: scanpy PCA (arpack) -> exact kNN (sklearn brute force) -> Leiden (igraph)"
@@ -62,7 +62,10 @@ stages:
         resources: {cores: 8, mem_mb: 6144, runtime: 20}
         repository: {url: https://github.com/btraven00/sc-brrr, commit: 5203cce, entrypoint: reference}
         parameters:
-          - {random_seed: 0, n_components: 50, n_neighbors: 15, resolution: 1.0, replicate: 0}
+          # 5 seeds as in-process replicates (one parameter set: ob's gather `expose` takes one
+          # reference per group): exact kNN, so their spread (rerun_ari_seeds) is Leiden's own noise
+          # floor, what ari_ref is judged against. rep0 / the declared output is seed 0.
+          - {random_seed: 0, n_components: 50, n_neighbors: 15, resolution: 1.0, replicate: 0, replicates: 5, seed_stride: 1}
 
       # The baselines are omni-scrna modules run unchanged: the brrr fuser (entrypoint `fuse`)
       # runs their PCA, kNN and clustering scripts in one process, after one warm-up, with
@@ -137,6 +140,10 @@ stages:
         name: "Every output of every replicate against specs/types.yaml"
         software_environment: scanpy
         repository: {url: https://github.com/btraven00/sc-brrr, commit: 5203cce, entrypoint: contract}
+      - id: ari
+        name: "Cluster agreement: ARI and cluster count error against the reference, replicate-pair ARI"
+        software_environment: scanpy
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 21a3c79, entrypoint: ari}
 
   # Next increment, once its module exists:
   # - id: report           # global gather -> scoreboard.md (Pages)

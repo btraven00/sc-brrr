@@ -188,7 +188,10 @@ def done(outcome, reason, **kw):
 # The plan's baselines as results of their own (score.py --baseline ID): fused omni-scrna modules, so
 # their labels can't come from a submission file. Device is the module's requires_capabilities.
 BASELINES = {"rsc": {"tool": "rapids-singlecell", "runtime": "python"},
-             "scanpy": {"tool": "scanpy", "runtime": "python"}}
+             "scanpy": {"tool": "scanpy", "runtime": "python"},
+             # approximate GPU kNN (cuVS); in a local plan for now, not in benchmark.yaml
+             "rsc-cagra": {"tool": "rapids-singlecell", "runtime": "python"},
+             "rsc-nn-descent": {"tool": "rapids-singlecell", "runtime": "python"}}
 
 
 def main():
@@ -259,7 +262,7 @@ def run_and_store(a, plan, phash, acct, name, ver, sub, env, src=None, **score):
     """Run the reference and `name` through the runner, collect, and store the result in the results checkout."""
     hid = host_info()["id"]
     picks = {"picks": {"data": {f"hao2021_{a.size}": "all"}, "pipeline": {"reference": "all", name: "all"},
-                       "metrics": {"n_clusters": "all", "contract": "all"}}}
+                       "metrics": {"n_clusters": "all", "contract": "all", "ari": "all"}}}
     run_id = f"{acct}-{name}-{ver}-{a.size}-{time.strftime('%Y%m%dT%H%M%S')}"
     tmp = REPO / "runs" / ".score"   # inside the repo: the runner records the plan's path relative to it
     tmp.mkdir(parents=True, exist_ok=True)
