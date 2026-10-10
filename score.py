@@ -199,6 +199,7 @@ def main():
     ap.add_argument("--plan", default=str(REPO / "benchmark.yaml"))
     ap.add_argument("--results", type=Path, default=REPO.parent / "sc-brrr-results")
     ap.add_argument("--check", action="store_true", help="static checks only; nothing submitted runs")
+    ap.add_argument("--repo", type=Path, help="local run: the module from this checkout (at the pinned commit), not its url")
     ap.add_argument("--no-commit", action="store_true", help="write the result, leave committing to the caller")
     a = ap.parse_args()
     if bool(a.submission) == bool(a.baseline):
@@ -225,6 +226,8 @@ def main():
     have_results = (a.results / ".git").is_dir()
     if have_results and (why := gate(a.results, acct, name, ver, phash, hid, a.size, path)):
         done("rejected", why)
+    if a.repo:   # after check(): the submission keeps its url, only this run reads the checkout
+        sub["repository"]["url"] = str(a.repo.resolve())
     plan = with_entry(plan, sub, name, path)
 
     if a.check:

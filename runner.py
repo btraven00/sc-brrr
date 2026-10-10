@@ -73,6 +73,9 @@ def render(plan, mounts):
             # ponytail: private repo can't be cloned in the container; drop once public or a token is passed
             if repo.get("url", "").removesuffix(".git") == origin:
                 repo["url"] = "/bench"
+            elif Path(repo.get("url", "")).is_dir():   # a local checkout (score.py --repo): read-only, like /bench
+                mounts.append((Path(repo["url"]).resolve(), f"/src/{m['id']}"))
+                repo["url"] = f"/src/{m['id']}"
             for p in m.get("parameters") or []:
                 uri = p.get("uri", "")
                 if uri.startswith("file://") and Path(uri[7:]).exists():
@@ -361,7 +364,7 @@ def main():
         "image": lim["image"],
         "image_id": sh("podman", "image", "inspect", "-f", "{{.Id}}", lim["image"]).stdout.strip(),
         "ob_version": sh("podman", "run", "--rm", lim["image"], "ob", "--version").stdout.strip(),
-        "data": {**{ctr: sha256(host) for host, ctr in mounts}, **hf_inputs},
+        "data": {**{ctr: sha256(host) for host, ctr in mounts if host.is_file()}, **hf_inputs},
         "host": host_info(),
         "jobs": [],
     }
