@@ -170,8 +170,11 @@ def _args(argv):
 
 
 def run(pipeline: Pipeline, sync: Optional[Callable[[], None]] = None,
-        argv: Optional[list] = None) -> None:
-    """The module's main. `sync`: called before every phase closes (GPU: a device sync)."""
+        argv: Optional[list] = None, backed: bool = False) -> None:
+    """The module's main. `sync`: called before every phase closes (GPU: a device sync).
+    `backed`: the pipeline gets the input opened backed (obs and var in memory, X on disk) and
+    reads X itself, in blocks (`adata.X[i:j]`), inside the timed phases: reading the input
+    counts toward the replicate, and memory need not hold it."""
     global _sync, _prefix
     _sync = sync
     a = _args(argv)
@@ -185,14 +188,18 @@ def run(pipeline: Pipeline, sync: Optional[Callable[[], None]] = None,
         sys.exit(128 + signal.SIGTERM)
     signal.signal(signal.SIGTERM, on_term)
     try:
+        def load() -> ad.AnnData:
+            return ad.read_h5ad(a.data_h5ad, backed="r") if backed else ad.read_h5ad(a.data_h5ad)
+
         with phase("load"):
-            adata = ad.read_h5ad(a.data_h5ad)
+            adata = load()
         ids = list(adata.obs_names)
         if a.warmup_cells:
             _prefix = "warmup:"
             # N >= the input: the whole input, as loaded (no copy, which would double memory at large sizes);
             # the steps are pure, so the timed replicates start from the same data
-            pipeline(adata if a.warmup_cells >= adata.n_obs else adata[: a.warmup_cells].copy(), base)
+            pipeline(adata if a.warmup_cells >= adata.n_obs
+                     else adata[: a.warmup_cells] if backed else adata[: a.warmup_cells].copy(), base)
             _prefix = ""
         for r in range(a.replicates):
             state["replicate"] = r
@@ -201,7 +208,7 @@ def run(pipeline: Pipeline, sync: Optional[Callable[[], None]] = None,
                 adata = None
                 gc.collect()
                 with phase("load"):
-                    adata = ad.read_h5ad(a.data_h5ad)
+                    adata = load()
             with phase("replicate") as attrs:
                 attrs.update(replicate=r, seed=p.seed)
                 res = pipeline(adata, p)
