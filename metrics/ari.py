@@ -4,8 +4,10 @@
 Reads every clusters_tsv in the group (--clusters_tsv, one per member, rep<r>/ copies next to
 it) and writes {name}_metrics.jsonl (specs/README.md):
 
-- ari_ref, cluster_count_error: each replicate of each member against the reference's
-  declared output (replicate 0); not for the reference itself.
+- ari_ref: each replicate of each member against every reference seed (rep<r>/ of the
+  reference), the mean over those seeds; not for the reference itself. The same statistic as
+  the reference's rerun_ari_seeds (a mean over pairs), so the two compare like for like.
+- cluster_count_error: each replicate's cluster count against the reference's at seed 0.
 - rerun_ari_same_seed / rerun_ari_seeds: mean ARI over all pairs of a member's replicates,
   by its parameters.json (seed_stride 0: same seed, else one seed per replicate; rep: null).
   On the reference, rerun_ari_seeds is the noise floor ari_ref is judged against: its kNN is
@@ -13,6 +15,10 @@ it) and writes {name}_metrics.jsonl (specs/README.md):
 
 The reference: --reference <its clusters_tsv> (omnibenchmark gather `expose`, api 0.8.0), else
 the member whose module id is `reference` (lineage.json).
+
+Every file is read once and coded as integers in the reference's cell order (the join on cell
+id, done once per file); ARI is then a bincount contingency table, O(n) per pair.
+`ari.py --selftest` checks it against sklearn.
 """
 
 import argparse
@@ -22,20 +28,33 @@ import sys
 from itertools import combinations
 from pathlib import Path
 
-from sklearn.metrics import adjusted_rand_score
+import numpy as np
 
 
-def labels(path):
+def read(path):
+    """(cell ids, cluster labels) of a clusters_tsv, in file order."""
     with open(path, newline="") as f:
-        return {r["cell_id"]: r["cluster"] for r in csv.DictReader(f, delimiter="\t")}
+        rows = list(csv.DictReader(f, delimiter="\t"))
+    return [r["cell_id"] for r in rows], [r["cluster"] for r in rows]
+
+
+def coded(path, pos):
+    """The file's clusters as int codes, row i = cell pos^-1(i): joined on cell id, never on row order."""
+    ids, lab = read(path)
+    if len(ids) != len(pos) or any(i not in pos for i in ids):
+        raise ValueError(f"{path}: cell ids differ from the reference's ({len(ids)} vs {len(pos)} cells)")
+    out = np.empty(len(ids), dtype=np.int64)
+    out[[pos[i] for i in ids]] = np.unique(lab, return_inverse=True)[1]
+    return out
 
 
 def ari(a, b):
-    """ARI of two {cell_id: cluster} maps, joined on cell id (never on row order)."""
-    if a.keys() != b.keys():
-        raise ValueError(f"cell ids differ ({len(a)} vs {len(b)} cells, {len(a.keys() ^ b.keys())} not shared)")
-    ids = list(a)
-    return float(adjusted_rand_score([a[i] for i in ids], [b[i] for i in ids]))
+    """Adjusted Rand index of two int-coded labelings (Hubert & Arabie), via a bincount contingency table."""
+    pairs = lambda x: float((x * (x - 1)).sum()) / 2
+    s = pairs(np.bincount(a * (b.max() + 1) + b).astype(np.float64))
+    sa, sb = pairs(np.bincount(a).astype(np.float64)), pairs(np.bincount(b).astype(np.float64))
+    e = sa * sb / pairs(np.array([len(a)], dtype=np.float64))
+    return 1.0 if (sa + sb) / 2 == e else (s - e) / ((sa + sb) / 2 - e)  # one cluster each: sklearn's 1.0
 
 
 def replicates(path):
@@ -60,29 +79,50 @@ def main():
     ref_path = args.reference or next((q for q, m in member.items() if m["module"] == "reference"), None)
     if ref_path is None:
         print("no reference in the group: ari_ref and cluster_count_error not computed", file=sys.stderr)
-    ref = labels(ref_path) if ref_path else None
+    # the reference's cell order is the common one; without a reference, the first file's
+    pos = {c: i for i, c in enumerate(read(ref_path or args.clusters_tsv[0])[0])}
     ref_dir = str(Path(ref_path).parent) if ref_path else None
+    if ref_path:
+        ref_reps = {r: coded(q, pos) for r, q in replicates(ref_path)}
+        ref_seeds = [v for r, v in ref_reps.items() if r is not None] or [ref_reps[None]]
+        k_ref = len(np.unique(ref_reps[None]))
 
     with open(out / f"{args.name}_metrics.jsonl", "w") as f:
         def emit(metric, value, subject, rep, **attrs):
             f.write(json.dumps({"metric": metric, "value": value, "subject": subject, "rep": rep, "attrs": attrs}) + "\n")
 
         for path, m in member.items():
-            reps = [(r, labels(q)) for r, q in replicates(path)]
-            if ref is not None and str(Path(path).parent) != ref_dir:
-                k_ref = len(set(ref.values()))
-                for r, lab in reps:
-                    emit("ari_ref", ari(lab, ref), m["dir"], r)
-                    emit("cluster_count_error", abs(len(set(lab.values())) - k_ref), m["dir"], r, n_clusters_ref=k_ref)
+            reps = {r: coded(q, pos) for r, q in replicates(path)}
+            if ref_path and str(Path(path).parent) != ref_dir:
+                for r, lab in reps.items():
+                    v = [ari(lab, s) for s in ref_seeds]
+                    emit("ari_ref", sum(v) / len(v), m["dir"], r, n_ref_seeds=len(v), min=min(v), max=max(v))
+                    emit("cluster_count_error", abs(len(np.unique(lab)) - k_ref), m["dir"], r, n_clusters_ref=k_ref)
             # pairs over rep<r>/ only: the declared output is a copy of rep0
-            numbered = [lab for r, lab in reps if r is not None]
+            numbered = [lab for r, lab in reps.items() if r is not None]
             if len(numbered) > 1:
                 params = json.loads((Path(path).parent / "parameters.json").read_text())
                 metric = "rerun_ari_seeds" if params.get("seed_stride", 0) else "rerun_ari_same_seed"
-                pairs = [ari(a, b) for a, b in combinations(numbered, 2)]
-                emit(metric, sum(pairs) / len(pairs), m["dir"], None, n_pairs=len(pairs),
-                     min=min(pairs), max=max(pairs))
+                v = [ari(a, b) for a, b in combinations(numbered, 2)]
+                emit(metric, sum(v) / len(v), m["dir"], None, n_pairs=len(v), min=min(v), max=max(v))
+
+
+def selftest():
+    from sklearn.metrics import adjusted_rand_score
+    rng = np.random.default_rng(0)
+    for n, ka, kb in [(1000, 5, 7), (50000, 20, 26), (10, 1, 1), (10, 1, 3), (100, 100, 100)]:
+        a, b = rng.integers(0, ka, n), rng.integers(0, kb, n)
+        b[: n // 2] = a[: n // 2]  # some agreement
+        for x, y in [(a, b), (a, a)]:
+            x, y = np.unique(x, return_inverse=True)[1], np.unique(y, return_inverse=True)[1]
+            assert abs(ari(x, y) - adjusted_rand_score(x, y)) < 1e-10, (n, ka, kb)
+    pos = {"c": 0, "a": 1, "b": 2}  # join on id: the same labeling in another row order is identical
+    tmp = Path(__import__("tempfile").mkdtemp())
+    (tmp / "x.tsv").write_text("cell_id\tcluster\na\t1\nb\t2\nc\t1\n")
+    (tmp / "y.tsv").write_text("cell_id\tcluster\nc\tq\nb\tp\na\tq\n")
+    assert ari(coded(tmp / "x.tsv", pos), coded(tmp / "y.tsv", pos)) == 1.0
+    print("selftest ok")
 
 
 if __name__ == "__main__":
-    main()
+    selftest() if sys.argv[1:] == ["--selftest"] else main()

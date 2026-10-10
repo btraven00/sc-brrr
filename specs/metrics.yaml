@@ -188,7 +188,7 @@ metrics:
     primary: true
     higher_is_better: true
     unit: "[-1, 1]"
-    formula: "adjusted Rand index of C_a (each replicate) and C_ref (the reference at seed 0), cells joined on id"
+    formula: "per replicate of a: mean adjusted Rand index of C_a against C_ref at each reference seed (0-4), cells joined on id; the same statistic as the reference's rerun_ari_seeds"
     source: metrics
     status: implemented
   - id: ari_lab
