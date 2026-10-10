@@ -107,6 +107,8 @@ def pins(env):
         deps = (yaml.safe_load(env.read_text()) or {}).get("dependencies") or []
     except yaml.YAMLError as e:
         return [f"{env.name}: not valid YAML ({e})"]
+    if not deps:
+        return [f"{env.name}: no dependencies (an empty env file would score whatever the image has)"]
     bad = []
     for d in deps:
         if isinstance(d, dict):
