@@ -143,7 +143,7 @@ stages:
       - id: ari
         name: "Cluster agreement: ARI and cluster count error against the reference, replicate-pair ARI"
         software_environment: scanpy
-        repository: {url: https://github.com/btraven00/sc-brrr, commit: 21a3c79, entrypoint: ari}
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 6c3081e, entrypoint: ari}
 
   # Next increment, once its module exists:
   # - id: report           # global gather -> scoreboard.md (Pages)
