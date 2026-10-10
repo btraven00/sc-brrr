@@ -188,7 +188,7 @@ metrics:
     primary: true
     higher_is_better: true
     unit: "[-1, 1]"
-    formula: "per replicate of a: mean adjusted Rand index of C_a against C_ref at each reference seed (0-4), cells joined on id; the same statistic as the reference's rerun_ari_seeds"
+    formula: "per replicate of a: mean adjusted Rand index of C_a against C_ref at each reference seed (100-119), cells joined on id; the same statistic as the reference's rerun_ari_seeds"
     source: metrics
     status: implemented
   - id: ari_lab
@@ -322,7 +322,7 @@ metrics:
     primary: false
     higher_is_better: true
     unit: "[-1, 1]"
-    formula: "mean ARI over all pairs of the one-seed-per-replicate set (10 for 5); on the reference (exact kNN, seeds 0-4) the noise floor for ari_ref"
+    formula: "mean ARI over all pairs of the one-seed-per-replicate set (10 for 5); on the reference (exact kNN, Leiden seeds 100-119, converged) the noise floor for ari_ref"
     source: metrics
     status: implemented
   - id: rerun_edge_jaccard
