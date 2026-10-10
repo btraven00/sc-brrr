@@ -7,7 +7,7 @@ it) and writes {name}_metrics.jsonl (specs/README.md):
 - ari_ref: each replicate of each member against every reference seed (rep<r>/ of the
   reference), the mean over those seeds; not for the reference itself. The same statistic as
   the reference's rerun_ari_seeds (a mean over pairs), so the two compare like for like.
-- cluster_count_error: each replicate's cluster count against the reference's at seed 0.
+- cluster_count_error: each replicate's cluster count against the reference's declared output (its first seed).
 - rerun_ari_same_seed / rerun_ari_seeds: mean ARI over all pairs of a member's replicates,
   by its parameters.json (seed_stride 0: same seed, else one seed per replicate; rep: null).
   On the reference, rerun_ari_seeds is the noise floor ari_ref is judged against: its kNN is
