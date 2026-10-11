@@ -41,7 +41,7 @@ dependencies:
 - https://conda.anaconda.org/conda-forge::h5py=3.16.0=nompi_py314hddf7a69_102
 - https://conda.anaconda.org/conda-forge::hdf5=2.1.0=nompi_hd4fcb43_104
 - https://conda.anaconda.org/conda-forge::icu=78.3=h33c6efd_0
-- https://conda.anaconda.org/conda-forge::igraph=0.10.16=hfe3e89f_1
+- https://conda.anaconda.org/conda-forge::igraph=1.0.1=hfe3e89f_0
 - https://conda.anaconda.org/conda-forge::joblib=1.5.3=pyhd8ed1ab_0
 - https://conda.anaconda.org/conda-forge::keyutils=1.6.3=hb9d3cd8_0
 - https://conda.anaconda.org/conda-forge::kiwisolver=1.5.0=py314h97ea11e_0
@@ -49,7 +49,7 @@ dependencies:
 - https://conda.anaconda.org/conda-forge::lcms2=2.19=h0c24ade_0
 - https://conda.anaconda.org/conda-forge::ld_impl_linux-64=2.45.1=default_hbd61a6d_102
 - https://conda.anaconda.org/conda-forge::legacy-api-wrap=1.5=pyhd8ed1ab_0
-- https://conda.anaconda.org/conda-forge::leidenalg=0.10.2=py314ha160325_1
+- https://conda.anaconda.org/conda-forge::leidenalg=0.12.0=py314ha160325_0
 - https://conda.anaconda.org/conda-forge::lerc=4.1.0=hdb68285_0
 - https://conda.anaconda.org/conda-forge::libaec=1.1.5=h088129d_0
 - https://conda.anaconda.org/conda-forge::libblas=3.11.0=6_h4a7cf45_openblas
@@ -75,7 +75,7 @@ dependencies:
 - https://conda.anaconda.org/conda-forge::libiconv=1.18=h3b78370_2
 - https://conda.anaconda.org/conda-forge::libjpeg-turbo=3.1.4.1=hb03c661_0
 - https://conda.anaconda.org/conda-forge::liblapack=3.11.0=6_h47877c9_openblas
-- https://conda.anaconda.org/conda-forge::libleidenalg=0.11.1=h00ab1b0_0
+- https://conda.anaconda.org/conda-forge::libleidenalg=0.13.0=hb700be7_0
 - https://conda.anaconda.org/conda-forge::liblzma=5.8.3=hb03c661_0
 - https://conda.anaconda.org/conda-forge::libmpdec=4.0.0=hb03c661_1
 - https://conda.anaconda.org/conda-forge::libnghttp2=1.68.1=h877daf1_0
@@ -118,7 +118,7 @@ dependencies:
 - https://conda.anaconda.org/conda-forge::python=3.14.4=habeac84_100_cp314
 - https://conda.anaconda.org/conda-forge::python-dateutil=2.9.0.post0=pyhe01879c_2
 - https://conda.anaconda.org/conda-forge::python-gil=3.14.4=h4df99d1_100
-- https://conda.anaconda.org/conda-forge::python-igraph=0.11.9=py314ha160325_3
+- https://conda.anaconda.org/conda-forge::python-igraph=1.0.0=py314ha160325_0  # >= 1.0: <= 0.11.9 runs ONE Leiden iteration for n_iterations=-1 (BUGS.md BUG-1, igraph/igraph#2798)
 - https://conda.anaconda.org/conda-forge::python-tzdata=2026.2=pyhd8ed1ab_0
 - https://conda.anaconda.org/conda-forge::python_abi=3.14=8_cp314
 - https://conda.anaconda.org/conda-forge::pytz=2026.1.post1=pyhcf101f3_0
