@@ -292,12 +292,36 @@ def denet_summary(path):
             "vram_peak_mb": None if vram is None else round(vram / 2**20, 1)}
 
 
+def ref_cache_key(out, rule, r, image_id):
+    """The reference job's output is a pure function of its rule (dataset and parameter hashes), its
+    code (baselines/reference.py and the brrr driver in the fetched module snapshot), its env file
+    and the image: key the store on all of them, so a code or env change never reuses a stale result."""
+    h = hashlib.sha256(f"{rule}\0{image_id}\0".encode())
+    code = []
+    for root in sorted((out / ".modules" / "bench").glob("*")):
+        code += [root / "baselines" / "reference.py"] + sorted((root / "brrr" / "brrr").glob("*.py"))
+    for f in [out / r["conda"]] + code:
+        h.update(f.name.encode() + b"\0" + f.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def ref_dir(out, rule):
+    """data_<ds>_<dh>_pipeline_reference_<ph> -> out/data/<ds>/.<dh>/pipeline/reference/.<ph>"""
+    m = re.fullmatch(r"data_(.+)_([0-9a-f]{8})_pipeline_reference_([0-9a-f]{8})", rule)
+    return out / "data" / m.group(1) / f".{m.group(2)}" / "pipeline" / "reference" / f".{m.group(3)}" if m else None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("plan")
     ap.add_argument("--filter", required=True)
     ap.add_argument("--limits", default=str(REPO / "limits.yaml"))
     ap.add_argument("--id", default=time.strftime("%Y%m%dT%H%M%S"))
+    ap.add_argument("--ref-store", type=Path, help="the results checkout's reference/<plan>/<host>/<size>: a reference "
+                    "stored there for the same env, code and image is restored, not run again; a new one is stored")
+    ap.add_argument("--ref-max-age-h", type=float, default=24.0,
+                    help="re-run a stored reference whose newest run is older than this (hours): another timing "
+                    "record under today's conditions, and a check that its labels are byte-identical; 0: always")
     a = ap.parse_args()
 
     lim = yaml.safe_load(Path(a.limits).read_text())
@@ -377,7 +401,27 @@ def main():
         sys.exit(f"setup failed, see {run / 'runner.log'}")
     manifest["envs"] = env_sizes(out, conda)
 
+    # the reference is a pure function of (data, parameters, code, env, image) and would be re-run by every
+    # scoring (~15 min at 100k): the results repo keeps one per plan, host and size, keyed by env, code
+    # and image. The runner restores it instead of running it, unless its newest run is older than
+    # --ref-max-age-h: then it runs again (a timing record under today's conditions, for host effects)
+    # and checks that the labels are byte-identical to the stored ones
+    ref_cache = a.ref_store.resolve() if a.ref_store else None
     for rule, mod, r in rules(out / "Snakefile"):
+        cached, key, rdir = None, None, None
+        if ref_cache and mod == ("pipeline", "reference") and r.get("conda") and (rdir := ref_dir(out, rule)) is not None:
+            key = ref_cache_key(out, rule, r, manifest["image_id"])
+            stored = ref_cache / key
+            newest = max((p.stat().st_mtime for p in (stored / "runs").glob("*.json")), default=0)
+            if (stored / "done").exists() and time.time() - newest < a.ref_max_age_h * 3600:
+                shutil.copytree(stored / "out", rdir, dirs_exist_ok=True)
+                (out / ".logs").mkdir(exist_ok=True)
+                if (stored / "job.log").exists():
+                    shutil.copy(stored / "job.log", out / ".logs" / f"{rule}.log")
+                cached = json.loads(max((stored / "runs").glob("*.json"), key=lambda p: p.stat().st_mtime).read_text())
+                print(f"{rule} ... stored in the results ({key}, run {cached.get('run')}): not run again", flush=True)
+                manifest["jobs"].append({**cached["job"], "cached": key, "cached_from": cached.get("run")})
+                continue
         cores = r.get("cores", 1)
         mem = r.get("mem_mb", lim["default_mem_mb"])
         runtime = r.get("runtime", lim["default_runtime"])
@@ -411,6 +455,25 @@ def main():
                                  "capabilities": needs.get(mod, []), "env": r.get("conda"), "exit": rc, "oom_killed": oom, "timed_out": timed_out, "sigterm": termed, "wall_s": wall,
                                  "started": round(t0, 3),   # host clock, for time to first result (collect.py)
                                  "cgroup": cgroup})
+        if key and rc == 0 and rdir is not None and rdir.is_dir():
+            stored = ref_cache / key
+            record = {"run": a.id, "job": manifest["jobs"][-1], "host": manifest["host"]}
+            if (stored / "done").exists():
+                # a re-run: keep the stored outputs, record the timing and whether the labels are identical
+                labels = lambda d: {str(p.relative_to(d)): sha256(p) for p in sorted(d.rglob("*_clusters.tsv"))}
+                record["labels_identical"] = labels(rdir) == labels(stored / "out")
+                manifest["jobs"][-1]["reference_labels_identical"] = record["labels_identical"]
+            else:
+                ref_cache.mkdir(parents=True, exist_ok=True)
+                tmp = ref_cache / f"{key}.{os.getpid()}"
+                shutil.rmtree(tmp, ignore_errors=True)
+                shutil.copytree(rdir, tmp / "out")
+                if (out / ".logs" / f"{rule}.log").exists():
+                    shutil.copy(out / ".logs" / f"{rule}.log", tmp / "job.log")
+                (tmp / "runs").mkdir()
+                (tmp / "done").touch()
+                tmp.rename(stored)
+            (stored / "runs" / f"{a.id}.json").write_text(json.dumps(record, indent=1))
 
     files = sorted(p for p in out.rglob("*") if p.is_file() and not p.is_symlink()
                    and p.relative_to(out).parts[0] not in INTERNAL | {".logs"})

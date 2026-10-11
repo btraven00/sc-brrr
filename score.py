@@ -205,6 +205,8 @@ def main():
     ap.add_argument("--results", type=Path, default=REPO.parent / "sc-brrr-results")
     ap.add_argument("--check", action="store_true", help="static checks only; nothing submitted runs")
     ap.add_argument("--repo", type=Path, help="local run: the module from this checkout (at the pinned commit), not its url")
+    ap.add_argument("--ref-max-age-h", type=float, default=24.0,
+                    help="re-run the stored reference when its newest run is older than this (hours); 0: always")
     ap.add_argument("--no-commit", action="store_true", help="write the result, leave committing to the caller")
     a = ap.parse_args()
     if bool(a.submission) == bool(a.baseline):
@@ -272,8 +274,11 @@ def run_and_store(a, plan, phash, acct, name, ver, sub, env, src=None, **score):
     plan_f.write_text(yaml.safe_dump(plan, sort_keys=False))
     filter_f.write_text(yaml.safe_dump(picks, sort_keys=False))
 
+    # the reference: one per plan, host and size in the results repo (keyed inside by env, code, image)
+    ref_store = a.results / "reference" / phash / hid / a.size
     ok = subprocess.run(["pixi", "run", "-e", "ob", "python", "runner.py", str(plan_f), "--filter", str(filter_f),
-                         "--id", run_id], cwd=REPO).returncode == 0
+                         "--id", run_id, "--ref-store", str(ref_store),
+                         "--ref-max-age-h", str(a.ref_max_age_h)], cwd=REPO).returncode == 0
     res = REPO / "runs" / run_id / "results"
     if not (res / "manifest.json").exists():
         done("setup_failed", f"{acct}/{name} {ver}: no results, nothing ran to completion; see runs/{run_id}/runner.log",
@@ -295,6 +300,8 @@ def run_and_store(a, plan, phash, acct, name, ver, sub, env, src=None, **score):
     if not a.no_commit:
         git = ["git", "-C", str(a.results)]
         subprocess.run(git + ["add", str(dst.relative_to(a.results))], check=True)
+        if ref_store.exists():
+            subprocess.run(git + ["add", str(ref_store.relative_to(a.results))], check=True)
         subprocess.run(git + ["commit", "-q", "-m", msg], check=True)
     done("ok" if ok else "jobs_failed", msg, result=str(dst.relative_to(a.results)), plan=phash, host=hid, run=run_id,
          log=str(REPO / "runs" / run_id / "runner.log"))
