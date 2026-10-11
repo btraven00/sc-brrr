@@ -17,6 +17,7 @@
 """
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -406,19 +407,28 @@ def main():
     # and image. The runner restores it instead of running it, unless its newest run is older than
     # --ref-max-age-h: then it runs again (a timing record under today's conditions, for host effects)
     # and checks that the labels are byte-identical to the stored ones
+    # the record (labels, job log, one json per run) in the results repo; the bulky outputs (embeddings,
+    # graphs: ~200 MB at 10k) only on this host, which is the only one that may reuse them anyway
     ref_cache = a.ref_store.resolve() if a.ref_store else None
+    def labels(d):  # the reference's labels, by path: sha256 of the TSV (stored gzipped in the record)
+        out_ = {}
+        for p in sorted(d.rglob("*_clusters.tsv*")):
+            data = gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes()
+            out_[str(p.relative_to(d)).removesuffix(".gz")] = hashlib.sha256(data).hexdigest()
+        return out_
     for rule, mod, r in rules(out / "Snakefile"):
         cached, key, rdir = None, None, None
         if ref_cache and mod == ("pipeline", "reference") and r.get("conda") and (rdir := ref_dir(out, rule)) is not None:
             key = ref_cache_key(out, rule, r, manifest["image_id"])
-            stored = ref_cache / key
-            newest = max((p.stat().st_mtime for p in (stored / "runs").glob("*.json")), default=0)
-            if (stored / "done").exists() and time.time() - newest < a.ref_max_age_h * 3600:
-                shutil.copytree(stored / "out", rdir, dirs_exist_ok=True)
+            record, bulk = ref_cache / key, REPO / "runs" / ".ref-store" / key
+            runs = sorted((record / "runs").glob("*.json"), key=lambda p: p.stat().st_mtime)
+            fresh = runs and time.time() - runs[-1].stat().st_mtime < a.ref_max_age_h * 3600
+            if fresh and (bulk / "done").exists() and labels(bulk / "out") == labels(record / "labels"):
+                shutil.copytree(bulk / "out", rdir, dirs_exist_ok=True)
                 (out / ".logs").mkdir(exist_ok=True)
-                if (stored / "job.log").exists():
-                    shutil.copy(stored / "job.log", out / ".logs" / f"{rule}.log")
-                cached = json.loads(max((stored / "runs").glob("*.json"), key=lambda p: p.stat().st_mtime).read_text())
+                if (record / "job.log").exists():
+                    shutil.copy(record / "job.log", out / ".logs" / f"{rule}.log")
+                cached = json.loads(runs[-1].read_text())
                 print(f"{rule} ... stored in the results ({key}, run {cached.get('run')}): not run again", flush=True)
                 manifest["jobs"].append({**cached["job"], "cached": key, "cached_from": cached.get("run")})
                 continue
@@ -456,24 +466,25 @@ def main():
                                  "started": round(t0, 3),   # host clock, for time to first result (collect.py)
                                  "cgroup": cgroup})
         if key and rc == 0 and rdir is not None and rdir.is_dir():
-            stored = ref_cache / key
-            record = {"run": a.id, "job": manifest["jobs"][-1], "host": manifest["host"]}
-            if (stored / "done").exists():
-                # a re-run: keep the stored outputs, record the timing and whether the labels are identical
-                labels = lambda d: {str(p.relative_to(d)): sha256(p) for p in sorted(d.rglob("*_clusters.tsv"))}
-                record["labels_identical"] = labels(rdir) == labels(stored / "out")
-                manifest["jobs"][-1]["reference_labels_identical"] = record["labels_identical"]
+            record, bulk = ref_cache / key, REPO / "runs" / ".ref-store" / key
+            entry = {"run": a.id, "job": manifest["jobs"][-1], "host": manifest["host"]}
+            if (record / "labels").is_dir():
+                # a re-run: a timing record under today's conditions, and the labels must not have changed
+                entry["labels_identical"] = labels(rdir) == labels(record / "labels")
+                manifest["jobs"][-1]["reference_labels_identical"] = entry["labels_identical"]
             else:
-                ref_cache.mkdir(parents=True, exist_ok=True)
-                tmp = ref_cache / f"{key}.{os.getpid()}"
-                shutil.rmtree(tmp, ignore_errors=True)
-                shutil.copytree(rdir, tmp / "out")
+                for f in rdir.rglob("*_clusters.tsv"):
+                    dst = record / "labels" / f"{f.relative_to(rdir)}.gz"
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    dst.write_bytes(gzip.compress(f.read_bytes(), mtime=0))
                 if (out / ".logs" / f"{rule}.log").exists():
-                    shutil.copy(out / ".logs" / f"{rule}.log", tmp / "job.log")
-                (tmp / "runs").mkdir()
-                (tmp / "done").touch()
-                tmp.rename(stored)
-            (stored / "runs" / f"{a.id}.json").write_text(json.dumps(record, indent=1))
+                    shutil.copy(out / ".logs" / f"{rule}.log", record / "job.log")
+            if not (bulk / "done").exists() and entry.get("labels_identical", True):
+                shutil.rmtree(bulk, ignore_errors=True)
+                shutil.copytree(rdir, bulk / "out")
+                (bulk / "done").touch()
+            (record / "runs").mkdir(parents=True, exist_ok=True)
+            (record / "runs" / f"{a.id}.json").write_text(json.dumps(entry, indent=1))
 
     files = sorted(p for p in out.rglob("*") if p.is_file() and not p.is_symlink()
                    and p.relative_to(out).parts[0] not in INTERNAL | {".logs"})
