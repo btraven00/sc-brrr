@@ -103,7 +103,9 @@ stages:
       # GPU baseline, timed: rapids-singlecell. Exact kNN (cuVS brute force), so its graph is
       # comparable to the reference's.
       - id: rsc
-        name: "GPU baseline: omni-scrna/rapids-singlecell, PCA (covariance eigh) -> kNN (cuVS brute) -> Leiden, fused"
+        # Leiden is ONE multi-level pass (cuGraph max_iter caps levels, not iterations): cuGraph 26.06
+        # takes no initial partition, so it cannot iterate to convergence like the reference.
+        name: "GPU baseline: omni-scrna/rapids-singlecell, PCA (covariance eigh) -> kNN (cuVS brute) -> Leiden (cuGraph, one pass), fused"
         software_environment: rapids
         requires_capabilities: [cuda]
         resources: *baseline   # a candidate-like method, but fixed as the GPU baseline
