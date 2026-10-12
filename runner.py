@@ -158,7 +158,7 @@ def rules(snakefile):
     return out
 
 
-def watch(cmd, name, log, term_after=None):
+def watch(cmd, name, log, term_after=None, counters=None, helper=None):
     """Run a job container; poll its cgroup from the host. memory.peak is the kernel's running
     max, so polling only risks missing growth in the last interval before exit. After
     term_after seconds every process in the cgroup gets SIGTERM, so the module can wind down
@@ -173,10 +173,16 @@ def watch(cmd, name, log, term_after=None):
     # perf_event_open in the container (perf_hw_probe)
     stall0, stall_us, thr_us, nthr, freqs = None, 0, 0, 0, []
     cpufreq = sorted(Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq"))
+    # counters for the whole job (every process in its cgroup) from the host, by the CAP_PERFMON
+    # helper (limits.yaml `counters`)
+    cgperf = None
     while proc.poll() is None:
         try:
             if cg is None and (path := sh("podman", "inspect", "-f", "{{.State.CgroupPath}}", name).stdout.strip()):
                 cg = Path("/sys/fs/cgroup" + path)
+                if helper and counters:
+                    counters.parent.mkdir(parents=True, exist_ok=True)
+                    cgperf = subprocess.Popen([helper, str(cg), str(counters)], stderr=log)
             if cg:
                 peak = max(peak, int((cg / "memory.peak").read_text()))
                 stat = dict(l.split() for l in (cg / "cpu.stat").read_text().splitlines())
@@ -197,7 +203,15 @@ def watch(cmd, name, log, term_after=None):
         except subprocess.TimeoutExpired:
             pass
     wall = time.monotonic() - t0
-    return proc.returncode, {"mem_peak_mb": round(peak / 2**20, 1), "cpu_s": round(cpu_us / 1e6, 1),
+    hw = None
+    if cgperf:
+        cgperf.send_signal(signal.SIGTERM)
+        try:
+            cgperf.wait(timeout=10)
+            hw = json.loads(counters.read_text())
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            cgperf.kill()
+    return proc.returncode, {"counters": hw, "mem_peak_mb": round(peak / 2**20, 1), "cpu_s": round(cpu_us / 1e6, 1),
                              # share of the wall time some task of the job waited for a CPU
                              "cpu_pressure": round(stall_us / 1e6 / wall, 3) if wall > 0 else 0,
                              "throttled_s": round(thr_us / 1e6, 1), "nr_throttled": nthr,
@@ -367,10 +381,27 @@ def perf_hw_setup(run, image):
     return opts, status
 
 
+def counters_helper(lim):
+    """limits.yaml `counters`: the helper that counts a job's cgroup from the host, checked with -check.
+    Returns (path or None, problem or None, required)."""
+    cfg = lim.get("counters") or {}
+    required = cfg.get("required", True)
+    path = os.environ.get("SC_BRRR_CGPERF") or cfg.get("helper")
+    if not path:
+        return None, "no counters.helper in limits.yaml", required
+    path = (REPO / path).resolve()
+    if not path.is_file():
+        return None, f"{path} not found (cd ../sc-brrr-runner && go build -o cgperf/cgperf ./cgperf)", required
+    r = sh(str(path), "-check")
+    return (path, None, required) if r.returncode == 0 else (None, (r.stderr or r.stdout).strip(), required)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("plan")
-    ap.add_argument("--filter", required=True)
+    ap.add_argument("plan", nargs="?")
+    ap.add_argument("--filter")
+    ap.add_argument("--check-host", action="store_true",
+                    help="only check this host (the counters helper): exit 1 if a required check fails")
     ap.add_argument("--limits", default=str(REPO / "limits.yaml"))
     ap.add_argument("--id", default=time.strftime("%Y%m%dT%H%M%S"))
     ap.add_argument("--ref-store", type=Path, help="the results checkout's reference/<plan>/<host>/<size>: a reference "
@@ -381,6 +412,17 @@ def main():
     a = ap.parse_args()
 
     lim = yaml.safe_load(Path(a.limits).read_text())
+    helper, problem, required = counters_helper(lim)
+    if problem:
+        msg = f"hardware counters unavailable: {problem}"
+        if required:
+            sys.exit(f"{msg}\n(limits.yaml counters.required: true; set it false to run without them)")
+        print(f"WARNING: {msg}; timings can't be checked for contention", flush=True)
+    if a.check_host:
+        print("host ok" if not problem else "host ok, without counters")
+        return
+    if not (a.plan and a.filter):
+        ap.error("plan and --filter are required (except with --check-host)")
     run = REPO / "runs" / a.id
     out, res = run / "out", run / "results"
     out.mkdir(parents=True)
@@ -434,6 +476,7 @@ def main():
 
     manifest = {
         "id": a.id,
+        "counters_helper": str(helper) if helper else None,
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "repo_commit": sh("git", "-C", str(REPO), "rev-parse", "HEAD").stdout.strip(),
         "repo_dirty": bool(sh("git", "-C", str(REPO), "status", "--porcelain").stdout.strip()),
@@ -512,7 +555,8 @@ def main():
                 "--cores", str(cores), "--allowed-rules", rule, "--", rule]
         print(f"{rule} ({cores} cores, {mem} MB, {runtime} min) ...", end=" ", flush=True)
         t0 = time.time()
-        rc, cgroup, termed = watch(cmd, name, log, max(0, runtime * 60 - lim.get("term_grace_s", 10)))
+        rc, cgroup, termed = watch(cmd, name, log, max(0, runtime * 60 - lim.get("term_grace_s", 10)),
+                                   counters=run / "counters" / f"{rule}.json", helper=helper)
         wall = round(time.time() - t0, 1)
         oom = sh("podman", "inspect", "-f", "{{.State.OOMKilled}}", name).stdout.strip() == "true"
         sh("podman", "rm", name)

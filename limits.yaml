@@ -12,3 +12,10 @@ cpuset_mems: null        # e.g. "0"
 # jobs whose module lists them in requires_capabilities, so CPU jobs never reserve the GPU.
 capabilities:
   cuda: [--device, nvidia.com/gpu=all]   # x86-nvidia, CDI (name matches the methods table); apple-silicon: metal, no container GPU
+# Hardware counters for every job (cycles, instructions, cache misses), counted from the host over
+# the job's cgroup: contention and oversubscription show up as thrashing (less work per CPU second),
+# not as missing CPU time. The helper is sc-brrr-runner's cgperf, which needs CAP_PERFMON:
+#   (cd ../sc-brrr-runner && go build -o cgperf/cgperf ./cgperf && sudo setcap cap_perfmon+ep cgperf/cgperf)
+counters:
+  helper: ../sc-brrr-runner/cgperf/cgperf   # relative to this repo; $SC_BRRR_CGPERF wins
+  required: true                            # refuse to run (before setup) if the helper can't count a cgroup
