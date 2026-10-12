@@ -168,13 +168,24 @@ def watch(cmd, name, log, term_after=None):
     log.flush()
     proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
     cg, peak, cpu_us, termed, t0 = None, 0, 0, False, time.monotonic()
+    # contention without privileges: the cgroup's CPU pressure (time its tasks waited for a CPU), its
+    # quota throttling, and the cores' clock (thermal throttling); counters (IPC, cache misses) need
+    # perf_event_open in the container (perf_hw_probe)
+    stall0, stall_us, thr_us, nthr, freqs = None, 0, 0, 0, []
+    cpufreq = sorted(Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq"))
     while proc.poll() is None:
         try:
             if cg is None and (path := sh("podman", "inspect", "-f", "{{.State.CgroupPath}}", name).stdout.strip()):
                 cg = Path("/sys/fs/cgroup" + path)
             if cg:
                 peak = max(peak, int((cg / "memory.peak").read_text()))
-                cpu_us = int((cg / "cpu.stat").read_text().split()[1])  # usage_usec
+                stat = dict(l.split() for l in (cg / "cpu.stat").read_text().splitlines())
+                cpu_us = int(stat["usage_usec"])
+                thr_us, nthr = int(stat.get("throttled_usec", 0)), int(stat.get("nr_throttled", 0))
+                total = int((cg / "cpu.pressure").read_text().split("total=")[1].split()[0])  # "some" line
+                stall0 = total if stall0 is None else stall0
+                stall_us = total - stall0
+                freqs.append(statistics.mean(int(f.read_text()) for f in cpufreq) / 1e6 if cpufreq else 0)
                 if term_after is not None and not termed and time.monotonic() - t0 >= term_after:
                     for pid in (p for f in cg.rglob("cgroup.procs") for p in f.read_text().split()):  # podman 5 nests them in container/
                         os.kill(int(pid), signal.SIGTERM)
@@ -185,7 +196,13 @@ def watch(cmd, name, log, term_after=None):
             proc.wait(timeout=0.25)  # returns at exit, not at the next tick
         except subprocess.TimeoutExpired:
             pass
-    return proc.returncode, {"mem_peak_mb": round(peak / 2**20, 1), "cpu_s": round(cpu_us / 1e6, 1)}, termed
+    wall = time.monotonic() - t0
+    return proc.returncode, {"mem_peak_mb": round(peak / 2**20, 1), "cpu_s": round(cpu_us / 1e6, 1),
+                             # share of the wall time some task of the job waited for a CPU
+                             "cpu_pressure": round(stall_us / 1e6 / wall, 3) if wall > 0 else 0,
+                             "throttled_s": round(thr_us / 1e6, 1), "nr_throttled": nthr,
+                             "freq_ghz_mean": round(statistics.mean(freqs), 2) if freqs else None,
+                             "freq_ghz_min": round(min(freqs), 2) if freqs else None}, termed
 
 
 def events_summary(path):
@@ -312,6 +329,44 @@ def ref_dir(out, rule):
     return out / "data" / m.group(1) / f".{m.group(2)}" / "pipeline" / "reference" / f".{m.group(3)}" if m else None
 
 
+PERF_PROBE = """
+import ctypes, os, struct
+a = bytearray(128); struct.pack_into("IIQ", a, 0, 0, 128, 1); struct.pack_into("Q", a, 40, 96)
+libc = ctypes.CDLL(None, use_errno=True)
+fd = libc.syscall(298, (ctypes.c_char * 128).from_buffer(a), 0, -1, -1, 0)
+print("ok" if fd >= 0 else os.strerror(ctypes.get_errno()))
+"""
+
+
+def perf_hw_setup(run, image):
+    """Hardware counters (instructions, cycles, cache misses) for the jobs' own processes, so a run that
+    thrashes caches under contention can be told apart. Needs kernel.perf_event_paranoid <= 2 on the
+    host and perf_event_open past the container's seccomp filter (rootless --cap-add=PERFMON is not
+    enough): podman's default profile plus that one syscall. Returns (podman options, status)."""
+    paranoid = int(Path("/proc/sys/kernel/perf_event_paranoid").read_text())
+    status = {"paranoid": paranoid}
+    default = next((p for p in (Path("/usr/share/containers/seccomp.json"), Path("/etc/containers/seccomp.json"))
+                    if p.is_file()), None)
+    opts = []
+    if default:
+        prof = json.loads(default.read_text())
+        prof["syscalls"].insert(0, {"names": ["perf_event_open"], "action": "SCMP_ACT_ALLOW"})
+        (run / "seccomp-perf.json").write_text(json.dumps(prof))
+        opts = ["--security-opt", f"seccomp={run / 'seccomp-perf.json'}"]
+    if (arch := platform.machine()) != "x86_64":
+        status.update(available=False, reason=f"probe written for x86_64 (syscall 298), not {arch}")
+        return opts, status
+    r = sh("podman", "run", "--rm", *opts, image, "/opt/conda/bin/python3", "-c", PERF_PROBE)
+    out = (r.stdout.strip().splitlines() or ["no output: " + r.stderr.strip()[-200:]])[-1]
+    status.update(available=out == "ok", reason=None if out == "ok" else out)
+    if out != "ok":
+        fix = ("sudo sysctl kernel.perf_event_paranoid=2" if paranoid > 2 else
+               "no default seccomp profile found to extend" if not default else "see the probe's error")
+        print(f"WARNING: no hardware counters in the jobs ({out}; perf_event_paranoid={paranoid}): "
+              f"cache thrashing under contention cannot be detected. Fix: {fix}", flush=True)
+    return opts, status
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("plan")
@@ -394,6 +449,8 @@ def main():
         "jobs": [],
     }
 
+    perf_opts, manifest["perf_hw"] = perf_hw_setup(run, lim["image"])
+
     print("setup (network on) ...", flush=True)
     manifest["setup_exit"] = step(base + [lim["image"]] + ob + ["--dry"]) or \
         step(base + conda_rw + [lim["image"]] + ob + ["--cores", "8", "--", "--conda-create-envs-only",
@@ -440,7 +497,7 @@ def main():
         threads = [x for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS",
                                "POLARS_MAX_THREADS", "RAYON_NUM_THREADS", "NUMEXPR_MAX_THREADS")
                    for x in ("-e", f"{v}={cores}")]
-        cmd = [x for x in base if x != "--rm"] + conda_ro + threads + [
+        cmd = [x for x in base if x != "--rm"] + conda_ro + threads + perf_opts + [
             "--name", name, "--network", "none", "-w", "/bench/out",
             "--cpus", str(cores), "--memory", f"{mem}m", "--memory-swap", f"{mem}m",
             "--timeout", str(runtime * 60)]
