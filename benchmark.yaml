@@ -152,7 +152,20 @@ stages:
       - id: ari
         name: "Cluster agreement: ARI and cluster count error against the reference, replicate-pair ARI"
         software_environment: scanpy
-        repository: {url: https://github.com/btraven00/sc-brrr, commit: c87e66c, entrypoint: ari}
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 8e0918d, entrypoint: ari}
+      # The registered report's metrics (scbrr-metrics), one module per tier; ids: specs/metrics.yaml.
+      - id: primary
+        name: "Primary metrics: PCA per-vector error, Recall@k, iLISI + cLISI, NVI against the reference"
+        software_environment: scanpy
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 8e0918d, entrypoint: scbrr}
+        parameters:
+          - {tier: primary}
+      - id: secondary
+        name: "Secondary metrics: subspace, neighbourhood and graph agreement, batch, ARI and bARI against the labels and the reference"
+        software_environment: scanpy
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 8e0918d, entrypoint: scbrr}
+        parameters:
+          - {tier: secondary}
 
   # Next increment, once its module exists:
   # - id: report           # global gather -> scoreboard.md (Pages)
