@@ -60,7 +60,7 @@ stages:
         name: "Reference: scanpy PCA (arpack) -> exact kNN (sklearn brute force) -> Leiden (igraph, converged)"
         software_environment: scanpy
         resources: {cores: 8, mem_mb: 6144, runtime: 20}
-        repository: {url: https://github.com/btraven00/sc-brrr, commit: c3e9497, entrypoint: reference}
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 11a3cd3, entrypoint: reference}
         parameters:
           # 20 Leiden seeds as in-process replicates on one exact graph (one parameter set: ob's
           # gather `expose` takes one reference per group). Their spread (rerun_ari_seeds) is
@@ -81,7 +81,7 @@ stages:
         name: "CPU baseline: omni-scrna/scanpy, PCA (arpack) -> kNN (pynndescent) -> Leiden (igraph), fused"
         software_environment: scanpy
         resources: &baseline {cores: 8, mem_mb: 6144, runtime: 20}   # baselines: 20 min, not the candidates' 5
-        repository: &fuse {url: https://github.com/btraven00/sc-brrr, commit: 5203cce, entrypoint: fuse}
+        repository: &fuse {url: https://github.com/btraven00/sc-brrr, commit: 11a3cd3, entrypoint: fuse}
         parameters:
           # 6 same-seed replicates: nondeterminism, and the timed runs.
           - &scanpy_timed
