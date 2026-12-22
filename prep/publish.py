@@ -54,7 +54,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, required=True, help="the prep plan's output dir")
     p.add_argument("--stage", type=Path, required=True, help="where the revision's files are put together")
-    p.add_argument("--base", default="a61cd45f32445b9a84b6e003d64e463712fbf5af", help="the published revision to compare with")
+    p.add_argument("--base", default="7ed7afcbfbdc9ae4efe2677d04ef4afc3c3ee5a4", help="the published revision to compare with")
     p.add_argument("--card-note", action="append", default=[], help="a line for the card's Contents list, after obs[\"label_cl\"]")
     p.add_argument("--card-replace", action="append", default=[], help="OLD=NEW in the card (e.g. a module pin)")
     p.add_argument("--x-atol", type=float, default=0.0, help="largest admitted |X - published X| (default: identical)")

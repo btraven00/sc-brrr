@@ -9,7 +9,8 @@ Two tiers, one plan module each, so the primaries can be rerun or audited on the
   secondary   explained_variance_loss, subspace_distance, loading_correlation, top_gene_jaccard,
               pca_neighbourhood_agreement, recall_p05, graph_weighted_jaccard, pcr_batch,
               graph_connectivity, integration_neighbourhood_agreement, balanced_ari_ref, modularity,
-              disconnected_communities, rerun_nvi_same_seed / rerun_nvi_seeds
+              disconnected_communities, rerun_nvi_same_seed / rerun_nvi_seeds,
+              ari_l2, balanced_ari_l2, ari_l1, balanced_ari_l1 (against the input's labels)
 
 This file only reads sc-brrr's output files into scbrr-metrics' types, picks what each run is
 compared with, and writes the records (specs/README.md); every definition is in scbrr-metrics.
@@ -43,6 +44,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 from scbrr_metrics import metrics as M
+from sklearn.metrics import adjusted_rand_score
+
 from scbrr_metrics.types import Batches, Embedding, GeneCovariance, KnnLists, Labels, Loadings, SimilarityGraph
 
 
@@ -172,6 +175,8 @@ def main():
     adata = ad.read_h5ad(datas.pop())
     cells = list(adata.obs_names.astype(str))
     labels = Labels(cells, adata.obs["label"].astype(str).to_numpy())
+    # the cell-type labels by level: obs["label"] is the fine one (L2), obs["label_l1"] the coarse one
+    levels = {"l2": labels} | ({"l1": Labels(cells, adata.obs["label_l1"].astype(str).to_numpy())} if "label_l1" in adata.obs else {})
     batches = Batches(cells, adata.obs["batch"].astype(str).to_numpy()) if "batch" in adata.obs else None
     queries = np.sort(np.random.default_rng(0).choice(len(cells), min(len(cells), a.queries), replace=False))
     runs = {s: (mod, params, {r: Run(d, name, cells) for r, d in reps}) for s, (mod, params, name, _, reps) in runs.items()}
@@ -269,6 +274,9 @@ def main():
                     v = M.disconnected_communities(run.graph, run.clusters)
                     return float(v.communities), {"cells": float(v.cells)}
                 rec("disconnected_communities", dg, disconnected)
+                for level, truth in levels.items():
+                    rec(f"ari_{level}", run.digest("clusters.tsv"), lambda truth=truth: float(adjusted_rand_score(truth.values, run.clusters.values)))
+                    rec(f"balanced_ari_{level}", run.digest("clusters.tsv"), lambda truth=truth: float(M.balanced_ari(truth, run.clusters, min_cells=50)))
                 if run.integrated and batches is not None:
                     rec("pcr_batch", run.digest("corrected.tsv", "embedding.tsv"),
                         lambda: (float(M.pcr_batch(run.corrected, batches)), {"uncorrected": float(M.pcr_batch(run.embedding, batches))}))

@@ -14,7 +14,9 @@ it) and writes {name}_metrics.jsonl (specs/README.md):
   exact, so only Leiden's seed moves.
 
 The reference: --reference <its clusters_tsv> (omnibenchmark gather `expose`, api 0.8.0), else
-the member whose module id is `reference` (lineage.json).
+the members whose module id starts with `reference` (lineage.json). There is one per chain: a
+run with an integration step ({name}_corrected.tsv next to its clusters) is compared with the
+reference that has one too, the others with the one that has none.
 
 Every file is read once and coded as integers in the reference's cell order (the join on cell
 id, done once per file); ARI is then a bincount contingency table, O(n) per pair.
@@ -76,16 +78,16 @@ def main():
     members = json.loads((out / "lineage.json").read_text())["members"]
     # lineage dirs are relative to out/; inputs arrive absolute
     member = {path: next(m for m in members if str(Path(path).parent).endswith(m["dir"])) for path in args.clusters_tsv}
-    ref_path = args.reference or next((q for q, m in member.items() if m["module"] == "reference"), None)
-    if ref_path is None:
+    integrated = lambda q: Path(str(q).removesuffix("_clusters.tsv") + "_corrected.tsv").is_file()
+    ref_paths = [args.reference] if args.reference else [q for q, m in member.items() if m["module"].startswith("reference")]
+    if not ref_paths:
         print("no reference in the group: ari_ref and cluster_count_error not computed", file=sys.stderr)
-    # the reference's cell order is the common one; without a reference, the first file's
-    pos = {c: i for i, c in enumerate(read(ref_path or args.clusters_tsv[0])[0])}
-    ref_dir = str(Path(ref_path).parent) if ref_path else None
-    if ref_path:
-        ref_reps = {r: coded(q, pos) for r, q in replicates(ref_path)}
-        ref_seeds = [v for r, v in ref_reps.items() if r is not None] or [ref_reps[None]]
-        k_ref = len(np.unique(ref_reps[None]))
+    # one cell order for every file: the first reference's; without a reference, the first file's
+    pos = {c: i for i, c in enumerate(read((ref_paths or args.clusters_tsv)[0])[0])}
+    refs = {}  # integrated? -> (seeds, cluster count of the declared output)
+    for q in ref_paths:
+        reps = {r: coded(x, pos) for r, x in replicates(q)}
+        refs[integrated(q)] = ([v for r, v in reps.items() if r is not None] or [reps[None]], len(np.unique(reps[None])))
 
     with open(out / f"{args.name}_metrics.jsonl", "w") as f:
         def emit(metric, value, subject, rep, **attrs):
@@ -93,7 +95,8 @@ def main():
 
         for path, m in member.items():
             reps = {r: coded(q, pos) for r, q in replicates(path)}
-            if ref_path and str(Path(path).parent) != ref_dir:
+            if path not in ref_paths and (args.reference or integrated(path) in refs):
+                ref_seeds, k_ref = refs[integrated(ref_paths[0]) if args.reference else integrated(path)]
                 for r, lab in reps.items():
                     v = [ari(lab, s) for s in ref_seeds]
                     emit("ari_ref", sum(v) / len(v), m["dir"], r, n_ref_seeds=len(v), min=min(v), max=max(v))

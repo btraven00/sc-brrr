@@ -8,7 +8,7 @@ expose the kNN transformer, and scanpy's default (pynndescent) is approximate ab
 `--integrate harmony` puts Harmony between PCA and the graph (the integrated reference chain):
 harmonypy 2.1's C++ core built in double precision (envs/reference.linux-64.lock.yml; the
 released wheels compute in float), on obs["batch"], with its default parameters
-and seed 0. The corrected embedding is written too ({name}_corrected.tsv).
+and seed --harmony_seed (default 0). The corrected embedding is written too ({name}_corrected.tsv).
 
 Replicates differ in Leiden's seed only: PCA (at seed 0) and the exact graph are computed once
 and reused, so the spread of the reference's replicates is Leiden's own seed noise (the floor).
@@ -52,16 +52,17 @@ def pca(adata: ad.AnnData, p: Params) -> np.ndarray:
 def harmony(emb: np.ndarray, adata: ad.AnnData, p: Params):
     if p.options.get("integrate") != "harmony":
         return None
-    key = ("harmony", id(emb))
+    hseed = int(p.options.get("harmony_seed", 0))
+    key = ("harmony", id(emb), hseed)
     if key not in _memo:
         import harmonypy
         from harmonypy._harmony_cpp import SCALAR_BYTES  # absent in upstream's builds: they are float
         assert SCALAR_BYTES == 8, "harmonypy's core is not the double-precision build"
-        # ponytail: one Harmony seed (0), so the replicates still differ in Leiden's seed only; Harmony's
-        # own seed spread (~1-4% of the embedding's norm at 10k) is for the integration metric to measure
-        h = harmonypy.run_harmony(emb, adata.obs[["batch"]], "batch", random_state=0, verbose=False)
+        # One Harmony seed per run (--harmony_seed, default 0), so a run's replicates differ in Leiden's
+        # seed only; Harmony's own seed spread is measured across runs with different --harmony_seed.
+        h = harmonypy.run_harmony(emb, adata.obs[["batch"]], "batch", random_state=hseed, verbose=False)
         _memo[key] = np.asarray(h.Z_corr)
-        emit("harmony", "end", attrs=dict(iterations=len(h.objective_harmony), clusters=int(h.K),
+        emit("harmony", "end", attrs=dict(seed=hseed, iterations=len(h.objective_harmony), clusters=int(h.K),
                                           batches=int(adata.obs["batch"].nunique()), version=harmonypy.__version__, scalar_bytes=SCALAR_BYTES))
     return _memo[key]
 

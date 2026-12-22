@@ -27,20 +27,20 @@ stages:
         software_environment: huggingface
         repository: &hf {url: https://github.com/omnibenchmark/omni-huggingface, commit: dd042df5956fff3a022dde98a0fffa3e5517c503}
         parameters:
-          - &hao2021 {repo: btraven/sc-brrr-hao2021, repo_type: dataset, revision: a61cd45f32445b9a84b6e003d64e463712fbf5af,
-              files: hao2021_10k.h5ad, sha256: 4f4d6f7b1dcc580ff68f18a99c0fd2a8413d610fae5974f85c3099633b9af03c}
+          - &hao2021 {repo: btraven/sc-brrr-hao2021, repo_type: dataset, revision: 7ed7afcbfbdc9ae4efe2677d04ef4afc3c3ee5a4,
+              files: hao2021_10k.h5ad, sha256: b23a2137bf6bea928dfc8e6e25c3c9dd05ed849c78ad1ed7d2c717bc3ade9ed8}
       - id: hao2021_50k
         provides: {size: "50k"}
         software_environment: huggingface
         repository: *hf
         parameters:
-          - {<<: *hao2021, files: hao2021_50k.h5ad, sha256: 0e157b6e1fd185990e7c674b8c68515511ad2d80b4bd43ebc5e5429b53140228}
+          - {<<: *hao2021, files: hao2021_50k.h5ad, sha256: 63860300ecca78e781113cc97e6e3f33f27ae56424759354b86cb43d0c6c76a2}
       - id: hao2021_100k
         provides: {size: "100k"}
         software_environment: huggingface
         repository: *hf
         parameters:
-          - {<<: *hao2021, files: hao2021_100k.h5ad, sha256: a8cbaaeef5651f699e11dd3719681488b3470b3bd8d8209070bf5cad466f81ad}
+          - {<<: *hao2021, files: hao2021_100k.h5ad, sha256: cbaf7e100968657b08384beccbd6a5e7d5b6327181a85c09c32fc817334ed754}
 
   # Timed stage. Every method writes the same three files.
   - id: pipeline

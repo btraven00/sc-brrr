@@ -160,4 +160,6 @@ dependencies:
 - https://conda.anaconda.org/conda-forge::zlib-ng=2.3.3=hce19668_1
 - https://conda.anaconda.org/conda-forge::zstd=1.5.7=hb78ec9c_7
 - pip:
+  # the registered report's metrics (metrics/scbrr.py); an archive, so the env needs no git
+  - scbrr-metrics @ https://github.com/btraven00/scbrr-metrics/archive/0ee94aff10a89ae78db11f2438e067d4906e5859.tar.gz
   - harmonypy==2.1.0   # the fused Harmony stage (baselines/harmony.py); not on conda-forge. The released wheel: float32

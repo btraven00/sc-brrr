@@ -364,6 +364,46 @@ metrics:
     formula: "balanced_ari over reference clusters of at least 50 cells, mean over the reference's seeds"
     source: metrics
     status: implemented
+  - id: ari_l2
+    name: ARI against the L2 labels
+    group: fidelity
+    vs: lab
+    primary: false
+    higher_is_better: true
+    unit: "[-1, 1]"
+    formula: "adjusted Rand index of C_a against obs['label'] (Azimuth celltype.l2); a sanity check, not a ranking: the labels do not separate the tools"
+    source: metrics
+    status: implemented
+  - id: balanced_ari_l2
+    name: Balanced ARI against the L2 labels
+    group: fidelity
+    vs: lab
+    primary: false
+    higher_is_better: true
+    unit: "[-1, 1]"
+    formula: "balanced_ari over labels of at least 50 cells of C_a against obs['label'] (Azimuth celltype.l2); a sanity check, not a ranking: the labels do not separate the tools"
+    source: metrics
+    status: implemented
+  - id: ari_l1
+    name: ARI against the L1 labels
+    group: fidelity
+    vs: lab
+    primary: false
+    higher_is_better: true
+    unit: "[-1, 1]"
+    formula: "adjusted Rand index of C_a against obs['label_l1'] (Azimuth celltype.l1, coarser than the clustering's resolution, so splits lower it); a sanity check, not a ranking: the labels do not separate the tools"
+    source: metrics
+    status: implemented
+  - id: balanced_ari_l1
+    name: Balanced ARI against the L1 labels
+    group: fidelity
+    vs: lab
+    primary: false
+    higher_is_better: true
+    unit: "[-1, 1]"
+    formula: "balanced_ari over labels of at least 50 cells of C_a against obs['label_l1'] (Azimuth celltype.l1, coarser than the clustering's resolution, so splits lower it); a sanity check, not a ranking: the labels do not separate the tools"
+    source: metrics
+    status: implemented
   - id: modularity
     name: Modularity
     group: fidelity
