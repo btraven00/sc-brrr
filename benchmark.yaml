@@ -10,6 +10,7 @@ software_backend: conda
 software_environments:
   huggingface: {conda: envs/omni-huggingface.yml}   # the data stage: omnibenchmark/omni-huggingface
   scanpy: {conda: envs/scanpy.linux-64.lock.yml}  # x86-nvidia profile; omni-scrna/scanpy 9f2b818's pixi.lock + python-igraph 1.0 (BUGS.md BUG-1), denet
+  quarto: {conda: envs/quarto.yml}                 # the report stage: omnibenchmark/omni-quarto-report's env
   rapids: {conda: envs/rapids.linux-64.lock.yml}  # CUDA 13 wheels; omni-scrna/rapids-singlecell ee6c825's pixi.lock + denet
 
 stages:
@@ -167,5 +168,18 @@ stages:
         parameters:
           - {tier: secondary}
 
-  # Next increment, once its module exists:
-  # - id: report           # global gather -> scoreboard.md (Pages)
+  # One page over every metric record: report/report.Rmd (primary and secondary tables), rendered by
+  # omnibenchmark/omni-quarto-report. Records of the DE track appear in it when they are gathered too.
+  - id: report
+    prefix: report
+    gather:
+      - {from: metrics_jsonl}
+    outputs:
+      - {id: report_html, path: report.html}
+    modules:
+      - id: quarto
+        name: "Metrics report (Quarto)"
+        software_environment: quarto
+        repository: {url: https://github.com/omnibenchmark/omni-quarto-report, commit: 56c44f7}
+        parameters:
+          - {template: report/report.Rmd}

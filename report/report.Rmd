@@ -1,0 +1,78 @@
+---
+title: "sc-brrr metrics report"
+format:
+  html:
+    toc: true
+    embed-resources: true
+    page-layout: full
+---
+
+```{r setup, include=FALSE}
+# Rendered by omnibenchmark/omni-quarto-report over a gather of *_metrics.jsonl (specs/README.md).
+# One row per metric, one column per run; the catalog (specs/metrics.yaml, next to this template's
+# directory) says which metrics are primary and which direction is better.
+knitr::opts_chunk$set(echo = FALSE, results = "asis")
+manifest <- jsonlite::read_json("manifest.json")
+files <- unlist(manifest$inputs)
+catalog <- yaml::read_yaml(file.path(dirname(dirname(manifest$template)), "specs", "metrics.yaml"))$metrics
+names(catalog) <- vapply(catalog, function(m) m$id, "")
+
+records <- do.call(rbind, lapply(files, function(f) do.call(rbind, lapply(readLines(f), function(l) {
+    r <- jsonlite::fromJSON(l, simplifyVector = FALSE)
+    data.frame(metric = r$metric, value = if (is.null(r$value)) NA_real_ else as.numeric(r$value),
+               run = paste(tail(strsplit(r$subject, "/")[[1]], 2), collapse = "/"),
+               why = if (is.null(r$attrs$error)) "" else r$attrs$error)
+}))))
+failed <- records[is.na(records$value), ]
+records <- records[!is.na(records$value), ]
+
+cell <- function(v) {
+    if (!length(v)) return("–")
+    if (max(v) - min(v) < 1e-9) return(format(signif(mean(v), 3)))
+    sprintf("%.3f [%.3f, %.3f]", mean(v), min(v), max(v))
+}
+section <- function(ids) {  # the two tables of one track
+    for (primary in c(TRUE, FALSE)) {
+        shown <- Filter(function(i) i %in% records$metric && isTRUE(catalog[[i]]$primary) == primary, ids)
+        if (!length(shown)) next
+        runs <- sort(unique(records$run[records$metric %in% shown]))
+        t <- t(vapply(shown, function(i) vapply(runs, function(r) cell(records$value[records$metric == i & records$run == r]), ""), character(length(runs))))
+        better <- vapply(shown, function(i) { h <- catalog[[i]]$higher_is_better; if (is.null(h)) "" else if (h) "↑" else "↓" }, "")
+        cat("\n\n### ", if (primary) "Primary" else "Secondary", "\n\n", sep = "")
+        print(knitr::kable(data.frame(metric = paste0("`", shown, "`"), ` ` = better, t, check.names = FALSE), row.names = FALSE,
+                           col.names = c("metric", "", runs)))
+    }
+}
+de <- grepl("^de_", names(catalog))
+```
+
+Mean over a run's replicates, with [min, max] when they differ. ↑ higher is better, ↓ lower.
+`r length(files)` record files, `r nrow(records)` values.
+
+## Standard pipelines
+
+Each run against the reference of its own chain (integrated or not); the label metrics
+(`*_l1`, `*_l2`) are a sanity check, not a ranking.
+
+```{r}
+section(names(catalog)[!de])
+```
+
+## Differential expression (exploratory)
+
+Semi-synthetic datasets (`<cells>_<design>_f<fraction of changed genes>`; `f0` is a null dataset).
+Models are not ranked against each other: a fit is compared with the CPU fit of its own model
+(`de_log2fc_error`, `de_neglog10p_error`, `de_aucc_500`) and with the planted effects.
+
+```{r}
+section(names(catalog)[de])
+```
+
+```{r}
+unknown <- setdiff(unique(records$metric), names(catalog))
+if (length(unknown)) cat("\n\nNot in the catalog, not shown:", paste(unknown, collapse = ", "), "\n")
+if (nrow(failed)) {
+    cat("\n\n## Not computed\n\n")
+    for (m in unique(failed$metric)) cat("- `", m, "`: ", paste(unique(paste0(failed$run[failed$metric == m], " (", failed$why[failed$metric == m], ")")), collapse = "; "), "\n", sep = "")
+}
+```

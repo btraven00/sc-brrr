@@ -445,6 +445,88 @@ metrics:
     source: metrics
     status: implemented
 
+  # --- differential expression track (exploratory), registered report §3.7.5; metrics/de.py from scbrr-metrics ---
+  - id: de_log2fc_error
+    name: "DE: log2FC error against the reference"
+    group: fidelity
+    vs: ref
+    primary: true
+    higher_is_better: false
+    unit: "log2"
+    formula: "log2fc_error: 95th percentile over genes of |log2FC - log2FC_ref|, reference = the CPU fit of the same model, on the genes the reference has a fit for"
+    source: metrics
+    status: implemented
+  - id: de_neglog10p_error
+    name: "DE: -log10 P error against the reference"
+    group: fidelity
+    vs: ref
+    primary: false
+    higher_is_better: false
+    unit: "log10"
+    formula: "neglog10p_error: 95th percentile over genes of |-log10 P - (-log10 P_ref)|, capped at 300"
+    source: metrics
+    status: implemented
+  - id: de_aucc_500
+    name: "DE: AUCC@500 against the reference"
+    group: fidelity
+    vs: ref
+    primary: false
+    higher_is_better: true
+    unit: "[0, 1]"
+    formula: "aucc: area under the concordance curve of the 500 most significant genes (Squair et al. 2021)"
+    source: metrics
+    status: implemented
+  - id: de_fraction_failed
+    name: "DE: fraction of failed fits"
+    group: fidelity
+    vs: self
+    primary: false
+    higher_is_better: false
+    unit: "[0, 1]"
+    formula: "fraction_failed: share of genes without a P value or not converged; DEVIL's GPU fit reports no per-gene convergence"
+    source: metrics
+    status: implemented
+  - id: de_mcc
+    name: "DE: MCC against the planted effects"
+    group: fidelity
+    vs: lab
+    primary: false
+    higher_is_better: true
+    unit: "[-1, 1]"
+    formula: "mcc: Matthews correlation of the genes called at BH-adjusted P < 0.05 against the genes changed by thinning"
+    source: metrics
+    status: implemented
+  - id: de_genomic_inflation
+    name: "DE: genomic inflation on the null"
+    group: fidelity
+    vs: lab
+    primary: false
+    higher_is_better: null
+    unit: "1 = calibrated"
+    formula: "genomic_inflation: lambda of the P values of a null dataset (no gene changed); above 1: too small P values, below 1: too large"
+    source: metrics
+    status: implemented
+  - id: de_log2fc_truth_error
+    name: "DE: log2FC error against the planted effects"
+    group: fidelity
+    vs: lab
+    primary: false
+    higher_is_better: false
+    unit: "log2"
+    formula: "95th percentile over the changed genes of |log2FC - planted log2FC|"
+    source: metrics
+    status: implemented
+  - id: de_seconds
+    name: "DE: fit time"
+    group: fidelity
+    vs: none
+    primary: false
+    higher_is_better: false
+    unit: "s"
+    formula: "fit_seconds of {name}_de.json: model fit and test, without I/O"
+    source: metrics
+    status: implemented
+
   # --- resources -----------------------------------------------------------------
   - id: mem_peak_mb
     name: Peak memory (cgroup)
