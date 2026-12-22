@@ -13,10 +13,13 @@ api_version: "0.7.0"
 
 software_backend: conda
 software_environments:
-  omni-data: {conda: envs/omni-data.yml}
-  scrapper: {conda: envs/scrapper.yml}
-  py_conda: {conda: envs/py.yml}
-  scanpy: {conda: envs/scanpy.yml}
+  # Pinned to version and build (prep/envs/lock.py, from the envs the unpinned files solved to on
+  # 2026-12-22): X depends on the numeric stack to the last float32 bit. The October build, on
+  # whatever the unpinned files solved to then, differs from this one by one rounding step in ~8% of X.
+  omni-data: {conda: envs/omni-data.linux-64.lock.yml}
+  scrapper: {conda: envs/scrapper.linux-64.lock.yml}
+  py_conda: {conda: envs/py.linux-64.lock.yml}
+  scanpy: {conda: envs/scanpy.linux-64.lock.yml}
 
 stages:
   - id: FETCH
