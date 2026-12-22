@@ -159,3 +159,5 @@ dependencies:
 - https://conda.anaconda.org/conda-forge::zarr=3.4.1=pyhc364b38_0
 - https://conda.anaconda.org/conda-forge::zlib-ng=2.3.3=hce19668_1
 - https://conda.anaconda.org/conda-forge::zstd=1.5.7=hb78ec9c_7
+- pip:
+  - harmonypy==2.1.0   # the fused Harmony stage (baselines/harmony.py); not on conda-forge. The released wheel: float32

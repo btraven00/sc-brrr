@@ -338,6 +338,64 @@ For more than 4,096 cells, scanpy's `pp.neighbors` defaults to pynndescent, whic
 - Each metric is one column with a stable id. Each scoreboard row records the commit of the metrics module that produced it.
 - After the freeze: secondary metrics may be added. Fixes to primary metrics are logged in the protocol's deviations log, and the old and new values are both reported.
 
+= Integration and the standard pipelines <integration>
+
+Notes of 2026-12-22, for the pilot of the standard pipelines (manuscript, Figure 1b: PCA → integration → neighbour graph → clustering). Nothing here is in the main plan yet.
+
+== Run kinds
+
+- *End-to-end*: one job runs every stage, each reading the output of the one before. This is what the `pipeline` stage does today (driver or fuser), without integration.
+- *Split*: a method runs one stage on a fixed input, the output of the reference's previous stage. sc-brrr has no split stages yet. What they need from this side is that the reference writes every intermediate (embedding, corrected embedding, graph, clusters), which it does.
+- Integration is *optional*: a pipeline may go from PCA straight to the graph. A run is compared with the reference chain that matches it (integrated or not): at 10k the two reference chains agree with each other at ARI 0.54–0.58 only, so a mixed comparison measures Harmony, not the method.
+
+== Input: batch and coarse labels
+
+`prep/export.py` copies obs columns from the source file (`--obs new=source,…`): `batch` (`donor_id`, 8 donors) and `label_l1` (`celltype.l1`, 8 labels) next to `label` (`celltype.l2`, 30 labels). The cells and `X` of each size are unchanged; every L2 label lies in one L1 label. #tbd[re-export 50k and 100k, publish a new dataset revision, update `revision` and the sha256 values in the plan]. Hao's donors mix easily (below), so this dataset exercises the integration step but should not set its tolerances; the manuscript's integration dataset is the BMMC CITE-seq set (12 batches).
+
+== Reference Harmony <refharmony>
+
+`baselines/reference.py --integrate harmony`: reference PCA (arpack, float64) → Harmony on `obs["batch"]` → exact kNN on the corrected embedding → converged Leiden. The corrected embedding is written as `{name}_corrected.tsv` (columns `corrected_dim1…`, as omni-scrna's INTG8 stage).
+
+*Implementation.* harmonypy 2.1.0's C++ core, built in double precision. The released wheels compute in float: float64 input and the same input rounded to float32 give bit-identical output. `btraven00/harmonypy` (commit `8af8458`) is 2.1.0 plus one commit that makes the core's float type a build option (`HARMONYPY_SCALAR`, default float, bit-identical to the release; harmonypy's 120 tests pass on both builds) and exports `SCALAR_BYTES`. The reference env (`envs/reference.linux-64.lock.yml`: the scanpy lock, every pin unchanged, plus a C++ toolchain) builds it with `--config-settings cmake.define.HARMONYPY_SCALAR=double`; the reference refuses to run on a float build. Not sent upstream. Alternatives not taken: R harmony (has an official double switch, `HARMONY_SCALAR_DOUBLE`, but needs R in a Python chain) and harmonypy 0.0.10 (numpy, the 2019 algorithm; precision not checked).
+
+*Also fixed:* the reference's PCA scores were float32 (scanpy casts them unless `dtype="float64"`; relative difference 2.6e-8).
+
+*Measured at 10k* (8 donors, harmonypy defaults, seeds 0–2; LISI: median over cells, harmonypy's `compute_lisi`):
+
+#table(
+  columns: (auto, auto, auto),
+  table.header([Embedding], [iLISI], [cLISI]),
+  [Reference PCA, not integrated], [2.066], [1.109],
+  [Harmony, float (released wheel)], [4.168–4.176], [1.089–1.090],
+  [Harmony, double], [4.165–4.171], [1.089–1.091],
+  [Harmony, float, tolerances 1e-8, up to 100 iterations], [4.159–4.162], [1.088–1.089],
+)
+
+- Same seed: identical output, with 1 or 8 cores. 0.1 s per run with defaults.
+- Seeds differ: 1 % of the embedding's norm (float), 3–4 % (double), and by up to 0.008 in median iLISI. Tight tolerances don't remove this (two of three seeds hit the iteration cap, spread up to 1.6 %). The reference is a distribution over seeds, not one converged answer, and "within the reference's seed spread" with 3 seeds is a tight, noisy bar. #tbd[20 Harmony seeds, as for Leiden, when the integration metric (iLISI and cLISI against the reference) is written]. Until then the reference chain uses Harmony seed 0, so its replicates differ in Leiden's seed only.
+- Double and float runs of one seed differ as much as two seeds do (the random draws differ), so they can't be compared cell by cell.
+
+#table(
+  columns: (auto, auto, auto, auto, auto),
+  table.header([Reference chain, 10k, 3 Leiden seeds], [Clusters], [ARI between seeds], [ARI vs L2 labels], [ARI vs donor]),
+  [Not integrated], [20–21], [0.88–0.94], [0.413], [0.131],
+  [With Harmony], [18], [0.94–0.96], [0.596], [0.021],
+)
+
+== Integration in the two paths
+
+- *Driver* (reference, entries): `compose(pca, knn, cluster, integrate=f)`. `f(embedding, adata, params)` returns the corrected embedding, or `None` for an un-integrated run; phase `integrate`.
+- *Fuser* (baselines): `--stages pca=pca.py,harmony=harmony.py,knn=knn.py,cluster=cluster.py --harmony_flavor harmonypy|rapids`. `specs/types.yaml` has a fourth type, `corrected_tsv`, optional, between the embedding and the graph; the chain includes it when `--stages` names four stages, and the kNN script gets it as its `--embedding_tsv`. The stage script is ours (`baselines/harmony.py`; the fuser takes a script the module doesn't have from there): upstream has no fusable one (omni-scrna/7-integrate is R, `harmony.R`, which reads and writes its files itself; 7-integrate-py has Scanorama only). It uses the module's own `read_embeddings`/`write_embeddings`, so both sides are handed over, and each library's defaults, in float32 as released: the baselines are the tools as people run them, the reference is the double build. The batch comes from the run's input (`--data_h5ad`, obs only), read inside the timed stage. The contract check skips an optional type whose file is absent.
+- Fused, omni-scrna/scanpy `9f2b818`, 10k, laptop CPU, 3 same-seed replicates: with Harmony 2.8–3.3 s per replicate (`stage:harmony` 0.16 s), 18 clusters, replicates identical, ARI against the integrated reference 0.86–0.88 (0.50–0.55 against the un-integrated one); without, 2.4 s, 20 clusters, ARI 0.91–0.97 against the un-integrated reference (0.59 against the integrated one), and the same labels as before the change. #tbd[the `rapids` flavor is written against rapids-singlecell 0.18.1's signature and has not run; plan entries, once the dataset with `batch` is published]
+
+== Fusing: what it keeps, and its limits
+
+- *Intermediates are still written*, every one, for every replicate: the contract check and the quality checks read them. Fusing moves the write to after the timed replicate and removes the write-then-parse round trip and the per-stage process start. At 10k (scanpy): PCA's write inside the stage 0.00 s, the deferred write 0.04 s.
+- *Memory.* A stage's input is alive while the stage runs anyway. What deferral adds is the embedding (and loadings) held through the clustering stage, and the graph between the end of clustering and the write. Estimates, not measured (50 float64 components; k = 15, two sparse matrices): embedding 40 MB and graph about 55 MB at 100k; 200 and 270 MB at 500k; 4 and 5.4 GB at 10M. Under the 6 GB cap this is about 3 % at 500k. The driver holds its result the same way. #tbd[at the million-cell sizes: write each intermediate once its consumer has read it, in its own `write` phase inside the replicate, then free it; the ranked time must then subtract those phases]
+- *Precision.* The next stage gets the in-memory object, not the value after a round trip through text; a module that writes fewer digits than it computes gives its downstream stage slightly different input fused and split.
+- *One runtime per fused chain* (decided 2026-12-22). The handoff is in-process, so a chain is all Python, or all R through a fuser written in R (source each script, fake its command line, wrap its reader and writer functions; the same rule applies: a script that reads or writes its files itself can't be handed over). No mixed runtimes (rpy2 and the like): two BLAS and OpenMP runtimes in one process, and one env holding both stacks. Languages mix in split runs only, through files. A compiled command-line tool can't be fused unless it ships as a library.
+- *No transport server.* In a fused run nothing is left to save between stages. Between processes the cost is the text format, not the disk: a binary format (Arrow, `.npy`) on an in-memory filesystem keeps the "read a path, write a path" contract with no service to run. Any server would have to be a local socket (jobs have no network) inside the job's cgroup (otherwise its memory and CPU leave the accounting). #tbd[measure the TSV handoff at 100k and 1M before building anything]
+
 = Exploratory analyses in detail
 
 == Leiden resolution sensitivity

@@ -87,6 +87,8 @@ def check_run(run_dir, name, ids, params):
             f = d / t["path"].format(name=name)
             try:
                 if not f.exists():
+                    if t.get("optional"):
+                        continue
                     raise ValueError(f"missing {f.name}")
                 CHECK[t["kind"]](f, t, ids, params)
                 rows.append((d.name if d != run_dir else "", tid, True, ""))

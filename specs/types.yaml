@@ -9,6 +9,11 @@
 #                fuser hands the written object straight to the next stage's reader, in
 #                memory, and writes the file after the timed replicate. A module whose
 #                stages write or read a handed-over type any other way can't be fused.
+#   optional     a type only some runs have (an integration step). The fuser's chain is the
+#                types in the order below, the optional ones only when --stages names one stage
+#                per type; the contract check skips an optional type whose file is absent.
+#   as           the flag the next stage gets this type under, when not its own id
+#   input_h5ad   the flag under which the stage that writes this type also gets the run's input
 #   with         the other outputs of the stage that writes this type (output id: path), not
 #                handed over: the fuser passes them as `--output <id>=<path>` too.
 version: 1
@@ -21,6 +26,17 @@ types:
     values: [finite]
     handoff: {write: write_embeddings, read: read_embeddings}
     with: {loadings_tsv: "{name}_loadings.tsv"}
+
+  corrected_tsv:                # the integrated embedding; the graph is built on it
+    path: "{name}_corrected.tsv"
+    optional: true
+    kind: table
+    id_column: cell_id
+    columns: {prefix: corrected_dim, count: {param: n_components}}   # as omni-scrna's INTG8
+    values: [finite]
+    handoff: {write: write_embeddings, read: read_embeddings}
+    as: embedding_tsv           # the kNN scripts take any embedding under this flag
+    input_h5ad: data_h5ad       # the batch: obs["batch"]
 
   neighbors_h5:
     path: "{name}_neighbors.h5"

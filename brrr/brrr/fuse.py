@@ -10,7 +10,10 @@ stage's `--<param>`; `--output <id>=<path>` for each of its outputs, `--output_d
 `--name` go to every stage, and `--random_seed` to every stage not listed in `--unseeded`
 (a stage whose method takes no seed rejects one); each stage is pointed at the previous
 stage's output. The chain's file names and flags are the output ids of specs/types.yaml,
-in order (embedding_tsv -> neighbors_h5 -> clusters_tsv).
+in order (embedding_tsv -> neighbors_h5 -> clusters_tsv). With a fourth stage, the optional
+type joins: embedding_tsv -> corrected_tsv -> neighbors_h5 -> clusters_tsv, e.g.
+`--stages pca=pca.py,harmony=harmony.py,knn=knn.py,cluster=cluster.py`. A script the module
+doesn't have is taken from sc-brrr's baselines/ (harmony.py: the modules have no Harmony stage).
 
 In memory: specs/types.yaml names, per type, the module functions that write and read it
 (`handoff`). The fuser wraps them in the module's own src/ modules before any stage runs:
@@ -151,8 +154,12 @@ def run_stage(module, script, argv):
 def chain(module, stages, params, data, out, name, seed, h, unseeded=()):
     """Run the stages in order, each handed the last one's output in memory; return the
     output files (written by h.flush(), after the caller's timed phase)."""
-    ids = list(TYPES)  # embedding_tsv, neighbors_h5, clusters_tsv
+    # embedding_tsv, [corrected_tsv,] neighbors_h5, clusters_tsv
+    ids = [i for i, t in TYPES.items() if len(stages) == len(TYPES) or not t.get("optional")]
+    if len(stages) > len(ids):
+        raise RuntimeError(f"{len(stages)} stages for {len(ids)} types ({', '.join(ids)})")
     prev = ("--" + params.pop("_input_flag"), data)
+    data_h5ad = params.pop("_data_h5ad")
     shutil.rmtree(out, ignore_errors=True)  # a rerun's leftovers would read as "the stage wrote it itself"
     out.mkdir(parents=True, exist_ok=True)
     for i, (stage, script) in enumerate(stages):
@@ -161,6 +168,8 @@ def chain(module, stages, params, data, out, name, seed, h, unseeded=()):
         argv = [prev[0], str(prev[1]), "--output_dir", str(out), "--name", name, "--output", f"{ids[i]}={f}"]
         for oid, path in t.get("with", {}).items():  # the stage's other outputs (not handed over)
             argv += ["--output", f"{oid}={out / path.format(name=name)}"]
+        if "input_h5ad" in t:
+            argv += ["--" + t["input_h5ad"], str(data_h5ad)]
         if stage not in unseeded:
             argv += ["--random_seed", str(seed)]
         for k, v in params.get(stage, {}).items():
@@ -182,7 +191,7 @@ def chain(module, stages, params, data, out, name, seed, h, unseeded=()):
             raise RuntimeError(f"stage {stage} didn't read {prev[0][2:]} through {TYPES[ids[i - 1]]['handoff']['read']}()")
         if i + 1 < len(stages):
             f.touch()  # placeholder: the next stage's obkit.cli checks that its input exists; flush() writes the file
-        prev = ("--" + ids[i], f)
+        prev = ("--" + t.get("as", ids[i]), f)
     return [out / TYPES[t]["path"].format(name=name) for t in ids[: len(stages)]]
 
 
@@ -206,8 +215,9 @@ def main(argv=None):
     # writing <output_dir>/<name>_<stage>.<ext>, which is where those paths point when the plan
     # declares `{module.id}_embedding.tsv`, `{module.id}_neighbors.h5`, `{module.id}_clusters.tsv`.
     rest = [x for i, x in enumerate(rest) if x != "--output" and not (i and rest[i - 1] == "--output")]
-    stages = [tuple(s.split("=", 1)) for s in a.stages.split(",")]
     a.module = module_dir(a.module)
+    ours = Path(__file__).resolve().parents[2] / "baselines"  # stage scripts the modules don't have
+    stages = [(s, f if (a.module / f).exists() else str(ours / f)) for s, f in (x.split("=", 1) for x in a.stages.split(","))]
     unseeded = set(filter(None, a.unseeded.split(",")))
     if unseeded - {s for s, _ in stages}:
         p.error(f"--unseeded {a.unseeded}: not stages of --stages {a.stages}")
@@ -243,7 +253,8 @@ def main(argv=None):
         write_omni_h5(adata[: a.warmup_cells], work / "warmup.h5")
     del adata
     h = Handoff(a.module)
-    run = lambda data, d, seed: chain(a.module, stages, {**params, "_input_flag": a.input_flag}, data, d, a.name, seed, h, unseeded)
+    run = lambda data, d, seed: chain(a.module, stages, {**params, "_input_flag": a.input_flag, "_data_h5ad": a.data_h5ad},
+                                      data, d, a.name, seed, h, unseeded)
 
     try:
         if a.warmup_cells:
