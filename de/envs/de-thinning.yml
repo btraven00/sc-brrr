@@ -1,0 +1,11 @@
+name: de-thinning
+channels:
+- conda-forge
+- nodefaults
+dependencies:
+- python=3.13
+- anndata
+- h5py
+- numpy
+- pandas
+- scipy

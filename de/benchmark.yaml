@@ -1,0 +1,122 @@
+# sc-brrr differential expression track (exploratory; registered report §3.3.2, §3.5, §3.7.5).
+# Separate from the pipeline plan: it reads counts and metadata, and returns one model fit per gene.
+#   FETCH  the source counts (the same CELLxGENE file as prep/benchmark.yaml)
+#   DATA   one cell type, a random treatment label per cell or per donor, known effects by binomial thinning
+#   FIT    one module per model and device; each model's CPU fit is the reference of its GPU fit
+#   metrics, report   as in the pipeline plan
+# Models are not ranked against each other.
+id: sc_brrr_de
+name: sc-brrr differential expression track
+benchmarker: "btraven <ben.uzh@proton.me>"
+version: "0.1.0"
+api_version: "0.7.0"
+
+software_backend: conda
+software_environments:
+  omni-data: {conda: envs/omni-data.linux-64.lock.yml}
+  de-thinning: {conda: envs/de-thinning.yml}
+  # ponytail: unpinned until the pilot's versions are the ones to keep (prep/envs/lock.py). NEBULA and
+  # DEVIL are not on conda: each module installs its package at a fixed version on first use.
+  nebula: {conda: envs/nebula.yml}
+  devil: {conda: envs/devil.yml}
+  devil-cuda: {conda: envs/devil-cuda.yml}        # CUDA 12.9, cuTENSOR, Eigen 3.4
+  scanpy: {conda: ../envs/scanpy.linux-64.lock.yml}   # the metrics: scbrr-metrics
+  quarto: {conda: ../envs/quarto.yml}
+
+stages:
+  - id: FETCH
+    outputs:
+      - {id: cxg_h5ad, path: "{name}.h5ad"}
+    modules:
+      - id: hao2021
+        name: "Hao et al. 2021 multimodal PBMC (CELLxGENE 4078abd1, VCP 6a52e2c8…)"
+        software_environment: omni-data
+        repository: {url: https://github.com/btraven00/omni-data, commit: b4d6c62}
+        parameters:
+          - source: vcp
+            accession: "6a52e2c83319362a04b3a02e"
+            hash: "sha256:e33c8904af0c77333cb1c206ebd285ca620d2c13cdca6d4e79dd1b3d41880904"
+
+  # One module per dataset, so a dataset's id names its files and its column in the report:
+  # <cell type>_<cells>_<design>_f<fraction of changed genes>; f0 is a null dataset.
+  # ponytail: one seed, 10k cells, 5% and 0% only. The report asks for 0.5%, 2.5%, 5% and replicates.
+  - id: DATA
+    inputs: [cxg_h5ad]
+    outputs:
+      - {id: data_h5ad, path: "{name}.h5ad"}
+      - {id: truth_tsv, path: "{name}_truth.tsv"}
+    resources: {mem_mb: 16000}
+    modules:
+      - id: cd14_10k_donor_f0.05
+        software_environment: de-thinning
+        repository: &thinning {url: https://github.com/btraven00/omni-de-thinning, commit: 5759612, entrypoint: generate}
+        parameters:
+          - &cd14 {cell_type: "CD14 Mono", n_cells: 10000, design: donor, fraction: 0.05, lfc_min: 0.5, lfc_max: 1.5, seed: 0}
+      - id: cd14_10k_donor_f0
+        software_environment: de-thinning
+        repository: *thinning
+        parameters:
+          - {<<: *cd14, design: donor, fraction: 0}
+      - id: cd14_10k_cell_f0.05
+        software_environment: de-thinning
+        repository: *thinning
+        parameters:
+          - {<<: *cd14, design: cell, fraction: 0.05}
+      - id: cd14_10k_cell_f0
+        software_environment: de-thinning
+        repository: *thinning
+        parameters:
+          - {<<: *cd14, design: cell, fraction: 0}
+
+  - id: FIT
+    inputs: [data_h5ad]
+    outputs:
+      - {id: de_tsv, path: "{name}_de.tsv"}     # gene_id, log2fc, pvalue, converged
+      - {id: de_json, path: "{name}_de.json"}   # method, version, threads, fit_seconds
+    resources: {mem_mb: 16000}
+    modules:
+      - id: nebula
+        name: "NEBULA 1.5.9, NBGMM, donor as random effect (CPU reference of the mixed models)"
+        software_environment: nebula
+        repository: {url: https://github.com/btraven00/omni-nebula, commit: aa2c30d, entrypoint: nebula}
+        parameters:
+          - {threads: 8}
+      - id: devil
+        name: "DEVIL @ 5e07a0a, donor-clustered sandwich covariance, CPU (reference of devil_gpu)"
+        software_environment: devil
+        repository: &devil {url: https://github.com/btraven00/omni-devil, commit: 9870dc3, entrypoint: devil}
+        parameters:
+          - {device: cpu, threads: 8}
+      - id: devil_gpu
+        name: "DEVIL @ 5e07a0a, CUDA fit"
+        software_environment: devil-cuda
+        repository: *devil
+        parameters:
+          - {device: gpu, threads: 8}
+
+  - id: metrics
+    gather:
+      - {from: de_tsv, group_by: DATA}
+    outputs:
+      - {id: metrics_jsonl, path: "{name}_metrics.jsonl"}   # records: specs/README.md
+    modules:
+      - id: de
+        name: "DE metrics per fit, and each GPU fit against the CPU fit of its model"
+        software_environment: scanpy
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 48cdc97, entrypoint: de}
+        parameters:
+          - {reference: "devil_gpu=devil"}
+
+  - id: report
+    prefix: report
+    gather:
+      - {from: metrics_jsonl}
+    outputs:
+      - {id: report_html, path: report.html}
+    modules:
+      - id: quarto
+        name: "Metrics report (Quarto)"
+        software_environment: quarto
+        repository: {url: https://github.com/omnibenchmark/omni-quarto-report, commit: 56c44f7}
+        parameters:
+          - {template: report/report.Rmd}

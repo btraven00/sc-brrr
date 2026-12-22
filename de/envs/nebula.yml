@@ -1,0 +1,22 @@
+# NEBULA itself is installed by nebula.R on first use (CRAN, 1.5.9).
+name: nebula
+channels:
+- conda-forge
+- bioconda
+- nodefaults
+dependencies:
+- r-base=4.5
+- bioconductor-rhdf5
+- r-matrix
+- r-jsonlite
+- r-remotes
+- cxx-compiler
+- fortran-compiler
+- make
+- r-rcpp
+- r-rcppeigen
+- r-rfast
+- r-nloptr
+- r-trust
+- r-doparallel
+- r-foreach

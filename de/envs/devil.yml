@@ -1,0 +1,28 @@
+# DEVIL itself is installed by devil.R on first use (install.R).
+name: devil
+channels:
+- conda-forge
+- bioconda
+- nodefaults
+dependencies:
+- r-base=4.5
+- bioconductor-rhdf5
+- r-matrix
+- r-jsonlite
+- r-remotes
+- cxx-compiler
+- fortran-compiler
+- make
+- bioconductor-biocparallel
+- bioconductor-delayedmatrixstats
+- bioconductor-summarizedexperiment
+- r-dplyr
+- r-ggplot2
+- r-magrittr
+- r-rlang
+- r-rcpp
+- r-rcpparmadillo
+- r-rcppeigen
+- r-bh
+- cmake
+- git

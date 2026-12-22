@@ -1,0 +1,15 @@
+# prep/envs/omni-data.yml, as solved on 2026-12-22 (linux-64): every package pinned to version and build.
+# Regenerate: build the env from the unpinned file, then `conda list -p <env> --json | python prep/envs/lock.py <name> <src>`.
+name: omni-data
+channels:
+- https://conda.anaconda.org/conda-forge
+- https://prefix.dev/almost-conductor
+- nodefaults
+dependencies:
+- https://conda.anaconda.org/conda-forge::_openmp_mutex=4.5=20_gnu
+- https://conda.anaconda.org/conda-forge::bash=5.3=hc8f965d_0
+- https://prefix.dev/almost-conductor::hapiq=0.1.1=hdc50a51_0
+- https://conda.anaconda.org/conda-forge::libgcc=16.2.0=ha9f2e26_10
+- https://conda.anaconda.org/conda-forge::libgomp=16.2.0=he0feb66_10
+- https://conda.anaconda.org/conda-forge::ncurses=6.6=hdb14827_1
+- https://conda.anaconda.org/conda-forge::readline=8.3=h45f7bd0_2
