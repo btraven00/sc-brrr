@@ -128,9 +128,9 @@ metrics:
     primary: true
     higher_is_better: true
     unit: "[0, 1]"
-    formula: "mean over seeded query cells q of |N_a(q) ∩ exact top-15 of q on the method's own PCs| / 15; isolates search error from PCA error"
+    formula: "recall_at_k: mean over the query cells (fixed sample, seed 0) of hits / k among the run's k = n_neighbors - 1 nearest stored neighbours, the cell itself excluded; a hit if its distance is within (1 + 1e-3) of the exact k-th, on the embedding the graph was built on (64-bit)"
     source: metrics
-    status: planned
+    status: implemented
   - id: knn_purity
     name: kNN purity
     group: fidelity
@@ -145,12 +145,12 @@ metrics:
     name: Subspace distance
     group: fidelity
     vs: ref
-    primary: true
+    primary: false
     higher_is_better: false
-    unit: rad
-    formula: "‖θ‖₂, θ the principal angles between U_a and U_ref (Grassmann); ignores sign flips and rotations among near-equal PCs"
+    unit: "[0, 1]"
+    formula: "subspace_distance: root mean square of the sines of the principal angles between the span of the loadings and of the exact eigenvectors, ‖P - P_ref‖_F / √(2k)"
     source: metrics
-    status: planned
+    status: implemented
   - id: procrustes_disparity
     name: Procrustes disparity
     group: fidelity
@@ -175,12 +175,12 @@ metrics:
     name: Cell-type LISI
     group: fidelity
     vs: lab
-    primary: false
-    higher_is_better: true
-    unit: "[0, 1]"
-    formula: "cell-type LISI on the kNN graph, rescaled so 1 = pure neighbourhoods (scib-metrics)"
+    primary: true
+    higher_is_better: false
+    unit: "[1, labels]"
+    formula: "clisi: median over the query cells of the effective number of labels among the 90 nearest cells of the corrected embedding (1 = labels separated); attrs.uncorrected on the run's own PCA; integrated runs only; judged with ilisi, as a pair"
     source: metrics
-    status: planned
+    status: implemented
   - id: ari_ref
     name: ARI against the reference
     group: fidelity
@@ -229,6 +229,179 @@ metrics:
     higher_is_better: false
     unit: count
     formula: "| |unique(C_a)| - |unique(C_ref)| |"
+    source: metrics
+    status: implemented
+
+  # --- registered report §3.7, computed by metrics/scbrr.py from scbrr-metrics (tier primary | secondary) ---
+  # Definitions, papers and departures: the function's docstring in scbrr_metrics/metrics.py.
+  - id: pca_error
+    name: PCA per-vector error
+    group: fidelity
+    vs: none
+    primary: true
+    higher_is_better: false
+    unit: ">= 0"
+    formula: "per_vector_error: max over components of |λ_i - z_i'Cz_i| / λ_(k+1), C the gene covariance of the input, exact eigenvalues λ (Musco & Musco 2015); runs that write loadings only"
+    source: metrics
+    status: implemented
+  - id: ilisi
+    name: iLISI (batch mixing)
+    group: fidelity
+    vs: lab
+    primary: true
+    higher_is_better: true
+    unit: "[1, batches]"
+    formula: "ilisi: median over the query cells of the effective number of batches among the 90 nearest cells of the corrected embedding; attrs.uncorrected on the run's own PCA; integrated runs only; judged with clisi, as a pair"
+    source: metrics
+    status: implemented
+  - id: nvi_ref
+    name: NVI against the reference
+    group: fidelity
+    vs: ref
+    primary: true
+    higher_is_better: false
+    unit: "[0, 1]"
+    formula: "nvi: per replicate, mean normalised variation of information of C_a against C_ref at each seed of the reference of the same chain (integrated or not); split and merge in attrs"
+    source: metrics
+    status: implemented
+  - id: explained_variance_loss
+    name: Explained variance loss
+    group: fidelity
+    vs: none
+    primary: false
+    higher_is_better: false
+    unit: "[0, 1]"
+    formula: "explained_variance_loss: 1 - tr(PC) / (λ_1 + … + λ_k), P the projector onto the span of the loadings"
+    source: metrics
+    status: implemented
+  - id: loading_correlation
+    name: Loading correlation
+    group: fidelity
+    vs: none
+    primary: false
+    higher_is_better: true
+    unit: "[0, 1]"
+    formula: "loading_correlation against the exact eigenvectors: mean over components of |cos|; min in attrs"
+    source: metrics
+    status: implemented
+  - id: top_gene_jaccard
+    name: Top-gene overlap
+    group: fidelity
+    vs: none
+    primary: false
+    higher_is_better: true
+    unit: "[0, 1]"
+    formula: "top_gene_jaccard against the exact eigenvectors: mean over components of the Jaccard index of the 50 genes with the largest |loading|; min in attrs"
+    source: metrics
+    status: implemented
+  - id: pca_neighbourhood_agreement
+    name: Neighbourhood agreement, PCA
+    group: fidelity
+    vs: ref
+    primary: false
+    higher_is_better: true
+    unit: "[0, 1]"
+    formula: "neighbourhood_agreement: mean over the query cells of the share of the k nearest cells in the reference's PCA scores that are among the k nearest in the run's; both searches exact"
+    source: metrics
+    status: implemented
+  - id: recall_p05
+    name: Recall, 5th percentile
+    group: fidelity
+    vs: self
+    primary: false
+    higher_is_better: true
+    unit: "[0, 1]"
+    formula: "5th percentile over the query cells of the recall behind recall_at_15"
+    source: metrics
+    status: implemented
+  - id: graph_weighted_jaccard
+    name: Graph overlap with the reference
+    group: fidelity
+    vs: ref
+    primary: false
+    higher_is_better: true
+    unit: "[0, 1]"
+    formula: "weighted_jaccard: Σ min(w, w_ref) / Σ max(w, w_ref) over cell pairs, connectivities of the run against the reference's of the same chain"
+    source: metrics
+    status: implemented
+  - id: pcr_batch
+    name: PCR batch
+    group: fidelity
+    vs: lab
+    primary: false
+    higher_is_better: false
+    unit: "[0, 1]"
+    formula: "pcr_batch: share of the corrected embedding's variance that the batch explains; attrs.uncorrected on the run's own PCA; integrated runs only"
+    source: metrics
+    status: implemented
+  - id: graph_connectivity
+    name: Graph connectivity
+    group: fidelity
+    vs: lab
+    primary: false
+    higher_is_better: true
+    unit: "[0, 1]"
+    formula: "graph_connectivity: mean over labels of the share of the label's cells in the largest connected component of its subgraph (connectivities)"
+    source: metrics
+    status: implemented
+  - id: integration_neighbourhood_agreement
+    name: Neighbourhood agreement, integration
+    group: fidelity
+    vs: ref
+    primary: false
+    higher_is_better: true
+    unit: "[0, 1]"
+    formula: "neighbourhood_agreement of the corrected embedding against the integrated reference's; integrated runs only"
+    source: metrics
+    status: implemented
+  - id: balanced_ari_ref
+    name: Balanced ARI against the reference
+    group: fidelity
+    vs: ref
+    primary: false
+    higher_is_better: true
+    unit: "[-1, 1]"
+    formula: "balanced_ari over reference clusters of at least 50 cells, mean over the reference's seeds"
+    source: metrics
+    status: implemented
+  - id: modularity
+    name: Modularity
+    group: fidelity
+    vs: self
+    primary: false
+    higher_is_better: true
+    unit: "[-1, 1]"
+    formula: "modularity (Reichardt-Bornholdt, the run's resolution) of C_a on the run's own connectivities"
+    source: metrics
+    status: implemented
+  - id: disconnected_communities
+    name: Disconnected communities
+    group: fidelity
+    vs: self
+    primary: false
+    higher_is_better: false
+    unit: "[0, 1]"
+    formula: "disconnected_communities: share of clusters whose cells are not all connected inside the cluster, on the run's own graph; share of cells in attrs"
+    source: metrics
+    status: implemented
+  - id: rerun_nvi_same_seed
+    name: Run-to-run NVI, same seed
+    group: reproducibility
+    vs: self
+    primary: false
+    higher_is_better: false
+    unit: "[0, 1]"
+    formula: "mean NVI over all pairs of the same-seed replicates; min and max in attrs"
+    source: metrics
+    status: implemented
+  - id: rerun_nvi_seeds
+    name: Run-to-run NVI, different seeds
+    group: reproducibility
+    vs: self
+    primary: false
+    higher_is_better: false
+    unit: "[0, 1]"
+    formula: "mean NVI over all pairs of the one-seed-per-replicate set; on a reference the noise floor for nvi_ref"
     source: metrics
     status: implemented
 

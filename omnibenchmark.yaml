@@ -8,3 +8,4 @@ entrypoints:
   n-clusters: metrics/clusters.py
   contract: metrics/contract.py
   ari: metrics/ari.py
+  scbrr: metrics/scbrr.py            # the registered report's metrics (scbrr-metrics); --tier primary | secondary
