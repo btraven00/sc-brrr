@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """DE track metrics (registered report §3.7.5; definitions in scbrr-metrics) for the fits of one dataset.
 
-    python metrics/de.py --output_dir D --name N --truth_tsv T --de_tsv <method>_de.tsv ... \
+    python metrics/de.py --output_dir D --name N [--truth_tsv T] --de_tsv <method>_de.tsv ... \
         [--reference devil_gpu=devil ...]
 
 A fit's name is its file's: {name}_de.tsv (gene_id, log2fc, pvalue, converged). Models are not
@@ -29,11 +29,13 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--output_dir", required=True)
     p.add_argument("--name", required=True)
-    p.add_argument("--truth_tsv", required=True)
+    p.add_argument("--truth_tsv", help="default: the *_truth.tsv in the nearest directory above the first --de_tsv (a plan's output tree)")
     p.add_argument("--de_tsv", nargs="+", required=True)
     p.add_argument("--reference", nargs="*", default=[], metavar="FIT=REFERENCE")
     a = p.parse_args()
 
+    if not a.truth_tsv:
+        a.truth_tsv = next(str(t) for d in Path(a.de_tsv[0]).resolve().parents for t in d.glob("*_truth.tsv"))
     truth = pd.read_csv(a.truth_tsv, sep="\t", dtype={"gene_id": str}).set_index("gene_id")
     genes = truth.index.to_numpy()
     planted = truth["log2fc"].to_numpy()
