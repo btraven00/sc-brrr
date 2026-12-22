@@ -101,7 +101,7 @@ stages:
             number_selected: 2000
 
   - id: EXPORT
-    inputs: [normalized_selected_h5, rawdata_clusters_truth]
+    inputs: [normalized_selected_h5, rawdata_clusters_truth, cxg_h5ad]   # cxg_h5ad: obs only (--obs)
     outputs:
       - {id: data_h5ad, path: "{name}.h5ad"}
     modules:
@@ -111,3 +111,4 @@ stages:
         parameters:
           - n_cells: [10000, 50000, 100000]   # Phase 0 ladder; Phase 1 uses a larger atlas
             random_seed: 0
+            obs: "batch=donor_id,label_l1=celltype.l1"   # obs["label"] is celltype.l2 (DATA's labels_var)
