@@ -5,3 +5,4 @@ out/
 docs/*.pdf
 runs/
 __pycache__/
+de/out/

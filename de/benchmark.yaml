@@ -49,7 +49,7 @@ stages:
     modules:
       - id: cd14_10k_donor_f0.05
         software_environment: de-thinning
-        repository: &thinning {url: https://github.com/btraven00/omni-de-thinning, commit: 5759612, entrypoint: generate}
+        repository: &thinning {url: https://github.com/btraven00/omni-de-thinning, commit: 468036d, entrypoint: generate}
         parameters:
           - &cd14 {cell_type: "CD14 Mono", n_cells: 10000, design: donor, fraction: 0.05, lfc_min: 0.5, lfc_max: 1.5, seed: 0}
       - id: cd14_10k_donor_f0
@@ -78,13 +78,13 @@ stages:
       - id: nebula
         name: "NEBULA 1.5.9, NBGMM, donor as random effect (CPU reference of the mixed models)"
         software_environment: nebula
-        repository: {url: https://github.com/btraven00/omni-nebula, commit: aa2c30d, entrypoint: nebula}
+        repository: {url: https://github.com/btraven00/omni-nebula, commit: 5284d5b, entrypoint: nebula}
         parameters:
           - {threads: 8}
       - id: devil
         name: "DEVIL @ 5e07a0a, donor-clustered sandwich covariance, CPU (reference of devil_gpu)"
         software_environment: devil
-        repository: &devil {url: https://github.com/btraven00/omni-devil, commit: 9870dc3, entrypoint: devil}
+        repository: &devil {url: https://github.com/btraven00/omni-devil, commit: 537fcd8, entrypoint: devil}
         parameters:
           - {device: cpu, threads: 8}
       - id: devil_gpu
