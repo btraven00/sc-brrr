@@ -178,7 +178,11 @@ def run(pipeline: Pipeline, sync: Optional[Callable[[], None]] = None,
     global _sync, _prefix
     _sync = sync
     a = _args(argv)
-    init_logger(str(a.output_dir.mkdir(parents=True, exist_ok=True) or a.output_dir))
+    a.output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        init_logger(dir=str(a.output_dir))
+    except TypeError:  # ponytail: obkit < 0.2 (positional path), for entries whose env still pins it; drop with them
+        init_logger(str(a.output_dir))
     base = Params(a.n_components, a.n_neighbors, a.resolution, a.random_seed, a.options)
     state: dict = {"replicate": None, "done": 0}
 

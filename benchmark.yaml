@@ -9,8 +9,8 @@ api_version: "0.7.0"
 software_backend: conda
 software_environments:
   huggingface: {conda: envs/omni-huggingface.yml}   # the data stage: omnibenchmark/omni-huggingface
-  scanpy: {conda: envs/scanpy.linux-64.lock.yml}  # x86-nvidia profile; locked from omni-scrna/scanpy's pixi.lock
-  rapids: {conda: envs/rapids.linux-64.lock.yml}  # CUDA 13 wheels; locked from rapids-singlecell's pixi.lock
+  scanpy: {conda: envs/scanpy.linux-64.lock.yml}  # x86-nvidia profile; omni-scrna/scanpy 9f2b818's pixi.lock + python-igraph 1.0 (BUGS.md BUG-1), denet
+  rapids: {conda: envs/rapids.linux-64.lock.yml}  # CUDA 13 wheels; omni-scrna/rapids-singlecell ee6c825's pixi.lock + denet
 
 stages:
   # One module per dataset size, from the published input (huggingface.co/datasets/btraven/sc-brrr-hao2021,
@@ -71,29 +71,34 @@ stages:
       # The baselines are omni-scrna modules run unchanged: the brrr fuser (entrypoint `fuse`)
       # runs their PCA, kNN and clustering scripts in one process, after one warm-up, with
       # in-process replicates (rep<r>/ in the output dir). `module` pins the upstream commit;
-      # `<stage>_<param>` reaches that stage's script as `--<param>`.
+      # `<stage>_<param>` reaches that stage's script as `--<param>`. The modules are on api 0.8
+      # (obkit.cli, `--output id=PATH`, no parameter defaults): the fuser gives each stage that
+      # command line, while this plan stays on 0.7.
 
       # CPU baseline, timed: scanpy as people run it. kNN uses scanpy's default, pynndescent
       # (approximate above 4096 cells).
       - id: scanpy
-        name: "CPU baseline: omni-scrna/scanpy (+ shared-io), PCA (arpack) -> kNN (pynndescent) -> Leiden (igraph), fused"
+        name: "CPU baseline: omni-scrna/scanpy, PCA (arpack) -> kNN (pynndescent) -> Leiden (igraph), fused"
         software_environment: scanpy
         resources: &baseline {cores: 8, mem_mb: 6144, runtime: 20}   # baselines: 20 min, not the candidates' 5
         repository: &fuse {url: https://github.com/btraven00/sc-brrr, commit: 5203cce, entrypoint: fuse}
         parameters:
           # 6 same-seed replicates: nondeterminism, and the timed runs.
           - &scanpy_timed
-            module: https://github.com/btraven00/scanpy@97d8498dd1869388f47b29ca5eb110a8ae2f8703   # shared-io: upstream b98b70b + knn/cluster through writers.py pairs (in-memory handoff); back to omni-scrna once merged
+            module: https://github.com/omni-scrna/scanpy@9f2b818448a47a48dd7855d8fb4b77bc830ee9d4   # api 0.8 (#32); has shared-io (#25)
             stages: pca=pca.py,knn=knn.py,cluster=cluster.py
             warmup_cells: 10000000   # more than any input: the warm-up is the whole input, so it compiles what the timed runs run
             # (a 5,000-cell warm-up left ~13 s of pynndescent's compile in scanpy's replicate 0 at 10k)
             pca_solver: arpack
             pca_n_components: 50
             pca_dtype: float64
+            pca_dense: "False"      # the module's former defaults, now required
+            pca_blas_threads: 0     # 0: inherit the job's thread limit
             knn_n_neighbors: 15
             knn_flavor: umap
             cluster_resolution: 1.0
             cluster_flavor: igraph
+            cluster_partition_type: RBConfiguration   # required, used only by flavor leidenalg
             random_seed: 0
             replicates: 6
             seed_stride: 0
@@ -112,7 +117,7 @@ stages:
         repository: *fuse
         parameters:
           - &rsc_timed
-            module: https://github.com/omni-scrna/rapids-singlecell@29b6614ca06b7aefb2d475377b5600f9dcd6fd64
+            module: https://github.com/omni-scrna/rapids-singlecell@ee6c825c30158968dc255b34f9723e6ac081823f   # api 0.8, obkit 0.2
             stages: pca=pca.py,knn=knn.py,cluster=cluster_graph.py
             warmup_cells: 10000000
             pca_solver: covariance-eigh
@@ -120,7 +125,8 @@ stages:
             pca_dtype: float64
             knn_n_neighbors: 15
             knn_flavor: rapids
-            cluster_method: rapids-leiden
+            cluster_flavor: leiden
+            unseeded: pca   # covariance-eigh has no seed: the module rejects --random_seed
             cluster_resolution: 1.0
             random_seed: 0
             replicates: 6

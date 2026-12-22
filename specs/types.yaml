@@ -9,6 +9,8 @@
 #                fuser hands the written object straight to the next stage's reader, in
 #                memory, and writes the file after the timed replicate. A module whose
 #                stages write or read a handed-over type any other way can't be fused.
+#   with         the other outputs of the stage that writes this type (output id: path), not
+#                handed over: the fuser passes them as `--output <id>=<path>` too.
 version: 1
 types:
   embedding_tsv:
@@ -18,6 +20,7 @@ types:
     columns: {prefix: PC, count: {param: n_components}}   # PC1 .. PC<n_components>
     values: [finite]
     handoff: {write: write_embeddings, read: read_embeddings}
+    with: {loadings_tsv: "{name}_loadings.tsv"}
 
   neighbors_h5:
     path: "{name}_neighbors.h5"

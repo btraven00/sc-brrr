@@ -4,16 +4,19 @@
         --data_h5ad X --output_dir O --name N [--random_seed S --replicates R --seed_stride K \\
         --warmup_cells W] --pca_solver arpack --knn_n_neighbors 15 ...
 
-Each stage script runs as it is (runpy, as `__main__`) with the argv it would get from
-its own ob stage: `--<stage>_<param>` becomes that stage's `--<param>`; `--output_dir`,
-`--name` and `--random_seed` are passed to every stage; each stage is pointed at the
-previous stage's output. The chain's file names and flags are the output ids of
-specs/types.yaml, in order (embedding_tsv -> neighbors_h5 -> clusters_tsv).
+Each stage script runs as it is (runpy, as `__main__`, from the module's directory) with
+the argv it would get from its own ob stage at api 0.8: `--<stage>_<param>` becomes that
+stage's `--<param>`; `--output <id>=<path>` for each of its outputs, `--output_dir` and
+`--name` go to every stage, and `--random_seed` to every stage not listed in `--unseeded`
+(a stage whose method takes no seed rejects one); each stage is pointed at the previous
+stage's output. The chain's file names and flags are the output ids of specs/types.yaml,
+in order (embedding_tsv -> neighbors_h5 -> clusters_tsv).
 
 In memory: specs/types.yaml names, per type, the module functions that write and read it
 (`handoff`). The fuser wraps them in the module's own src/ modules before any stage runs:
 a write keeps the object and queues the file for after the timed replicate; the next
-stage's read of that path gets the object back. Nothing touches disk between stages.
+stage's read of that path gets the object back. Between stages only an empty placeholder
+touches disk (obkit.cli refuses an input path that doesn't exist).
 A stage that writes or reads a handed-over type any other way fails the run, with the
 stage named: it can't be fused until its I/O goes through the module's shared functions.
 
@@ -145,38 +148,47 @@ def run_stage(module, script, argv):
             raise RuntimeError(f"{script} exited with {e.code}") from None
 
 
-def chain(module, stages, params, data, out, name, seed, h):
+def chain(module, stages, params, data, out, name, seed, h, unseeded=()):
     """Run the stages in order, each handed the last one's output in memory; return the
     output files (written by h.flush(), after the caller's timed phase)."""
     ids = list(TYPES)  # embedding_tsv, neighbors_h5, clusters_tsv
     prev = ("--" + params.pop("_input_flag"), data)
+    shutil.rmtree(out, ignore_errors=True)  # a rerun's leftovers would read as "the stage wrote it itself"
     out.mkdir(parents=True, exist_ok=True)
     for i, (stage, script) in enumerate(stages):
-        argv = [prev[0], str(prev[1]), "--output_dir", str(out), "--name", name, "--random_seed", str(seed)]
+        t = TYPES[ids[i]]
+        f = out / t["path"].format(name=name)
+        argv = [prev[0], str(prev[1]), "--output_dir", str(out), "--name", name, "--output", f"{ids[i]}={f}"]
+        for oid, path in t.get("with", {}).items():  # the stage's other outputs (not handed over)
+            argv += ["--output", f"{oid}={out / path.format(name=name)}"]
+        if stage not in unseeded:
+            argv += ["--random_seed", str(seed)]
         for k, v in params.get(stage, {}).items():
             argv += [f"--{k}", str(v)]
         with phase(f"stage:{stage}"):
             try:
                 run_stage(module, script, argv)
-            except OSError as e:  # the handed-over file isn't on disk: the stage read it some other way
-                if i and str(Path(prev[1]).absolute()) not in h.served:
-                    raise RuntimeError(f"stage {stage} reads {prev[0][2:]} itself, not through "
-                                       f"{TYPES[ids[i - 1]]['handoff']['read']}(): can't hand it over in memory") from e
+            except Exception as e:
+                if i and str(Path(prev[1]).absolute()) not in h.served:  # on disk it is an empty placeholder
+                    raise RuntimeError(f"stage {stage} failed before reading {prev[0][2:]} through "
+                                       f"{TYPES[ids[i - 1]]['handoff']['read']}(): if it reads the file itself, "
+                                       "it can't be handed over in memory") from e
                 raise
-        t = TYPES[ids[i]]
-        f = out / t["path"].format(name=name)
         if f.exists():
             raise RuntimeError(f"stage {stage} wrote {f.name} itself, not through {t['handoff']['write']}(): can't hand it over in memory")
         if str(f.absolute()) not in h.memo:
             raise RuntimeError(f"stage {stage} didn't write {ids[i]} through {t['handoff']['write']}(): can't hand it over in memory")
         if i and str(Path(prev[1]).absolute()) not in h.served:
             raise RuntimeError(f"stage {stage} didn't read {prev[0][2:]} through {TYPES[ids[i - 1]]['handoff']['read']}()")
+        if i + 1 < len(stages):
+            f.touch()  # placeholder: the next stage's obkit.cli checks that its input exists; flush() writes the file
         prev = ("--" + ids[i], f)
     return [out / TYPES[t]["path"].format(name=name) for t in ids[: len(stages)]]
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    # allow_abbrev=False: otherwise `--output` (api 0.8) is read as an abbreviation of `--output_dir`
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0], allow_abbrev=False)
     p.add_argument("--module", required=True, help="a module checkout, or <git url>@<commit>")
     p.add_argument("--stages", required=True, help="name=script,... in chain order")
     p.add_argument("--input_flag", default="normalized_selected_h5", help="the first stage's input flag")
@@ -187,10 +199,21 @@ def main(argv=None):
     p.add_argument("--replicates", type=int, default=1)
     p.add_argument("--seed_stride", type=int, default=0)
     p.add_argument("--warmup_cells", type=int, default=0)
+    p.add_argument("--unseeded", default="", help="stages that take no --random_seed, comma-separated")
     p.add_argument("--replicate", type=int, default=0)  # unused; separates same-seed output dirs
     a, rest = p.parse_known_args(argv)
+    # omnibenchmark api >= 0.8 adds `--output <id>=<path>` per declared output. The fuser keeps
+    # writing <output_dir>/<name>_<stage>.<ext>, which is where those paths point when the plan
+    # declares `{module.id}_embedding.tsv`, `{module.id}_neighbors.h5`, `{module.id}_clusters.tsv`.
+    rest = [x for i, x in enumerate(rest) if x != "--output" and not (i and rest[i - 1] == "--output")]
     stages = [tuple(s.split("=", 1)) for s in a.stages.split(",")]
     a.module = module_dir(a.module)
+    unseeded = set(filter(None, a.unseeded.split(",")))
+    if unseeded - {s for s, _ in stages}:
+        p.error(f"--unseeded {a.unseeded}: not stages of --stages {a.stages}")
+    # Stages open their schema (src/common/schema/<STAGE>.json) relative to the module's directory.
+    a.data_h5ad, a.output_dir = a.data_h5ad.absolute(), a.output_dir.absolute()
+    os.chdir(a.module)
 
     # --<stage>_<param> value -> {stage: {param: value}}
     params, names = {}, [s for s, _ in stages]
@@ -204,7 +227,7 @@ def main(argv=None):
     work.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(a.module))
     real_init = obl.init_logger
-    obl.init_logger = lambda path: None  # stages log where the fuser says
+    obl.init_logger = lambda *a, **k: None  # stages log where the fuser says
     state = {"replicate": None, "done": 0}
 
     def on_term(*_):
@@ -220,15 +243,15 @@ def main(argv=None):
         write_omni_h5(adata[: a.warmup_cells], work / "warmup.h5")
     del adata
     h = Handoff(a.module)
-    run = lambda data, d, seed: chain(a.module, stages, {**params, "_input_flag": a.input_flag}, data, d, a.name, seed, h)
+    run = lambda data, d, seed: chain(a.module, stages, {**params, "_input_flag": a.input_flag}, data, d, a.name, seed, h, unseeded)
 
     try:
         if a.warmup_cells:
-            real_init(str(work / "warmup"))
+            real_init(dir=str(work / "warmup"))
             with phase("warmup"):
                 run(work / ("input.h5" if whole else "warmup.h5"), work / "warmup", a.random_seed)
             h.flush()
-        real_init(str(out))
+        real_init(dir=str(out))
         if a.warmup_cells:  # one marker in the main log, so its timeline shows the warm-up
             obl.emit("warmup", "end", attrs={"log": ".fuse/warmup/obkit-events.jsonl"})
         for r in range(a.replicates):
