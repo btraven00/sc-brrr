@@ -5,6 +5,11 @@ scanpy PCA (arpack, float64) -> exact kNN (sklearn brute force) -> Leiden (igrap
 convergence). Written here, through the brrr driver, because omni-scrna's scanpy knn.py doesn't
 expose the kNN transformer, and scanpy's default (pynndescent) is approximate above 4,096 cells.
 
+`--integrate harmony` puts Harmony between PCA and the graph (the integrated reference chain):
+harmonypy 2.1's C++ core built in double precision (envs/reference.linux-64.lock.yml; the
+released wheels compute in float), on obs["batch"], with its default parameters
+and seed 0. The corrected embedding is written too ({name}_corrected.tsv).
+
 Replicates differ in Leiden's seed only: PCA (at seed 0) and the exact graph are computed once
 and reused, so the spread of the reference's replicates is Leiden's own seed noise (the floor).
 Leiden runs to convergence: scanpy's default of 2 iterations stops it part way, which put
@@ -39,7 +44,25 @@ def pca(adata: ad.AnnData, p: Params) -> np.ndarray:
     key = ("pca", adata.n_obs, p.n_components)
     if key not in _memo:
         X = adata.X.astype(np.float64)  # centred, no scaling; the published input is float32
-        _memo[key] = sc.pp.pca(X, n_comps=p.n_components, svd_solver="arpack", random_state=0)
+        # dtype: scanpy casts the scores to float32 unless told otherwise
+        _memo[key] = sc.pp.pca(X, n_comps=p.n_components, svd_solver="arpack", random_state=0, dtype="float64")
+    return _memo[key]
+
+
+def harmony(emb: np.ndarray, adata: ad.AnnData, p: Params):
+    if p.options.get("integrate") != "harmony":
+        return None
+    key = ("harmony", id(emb))
+    if key not in _memo:
+        import harmonypy
+        from harmonypy._harmony_cpp import SCALAR_BYTES  # absent in upstream's builds: they are float
+        assert SCALAR_BYTES == 8, "harmonypy's core is not the double-precision build"
+        # ponytail: one Harmony seed (0), so the replicates still differ in Leiden's seed only; Harmony's
+        # own seed spread (~1-4% of the embedding's norm at 10k) is for the integration metric to measure
+        h = harmonypy.run_harmony(emb, adata.obs[["batch"]], "batch", random_state=0, verbose=False)
+        _memo[key] = np.asarray(h.Z_corr)
+        emit("harmony", "end", attrs=dict(iterations=len(h.objective_harmony), clusters=int(h.K),
+                                          batches=int(adata.obs["batch"].nunique()), version=harmonypy.__version__, scalar_bytes=SCALAR_BYTES))
     return _memo[key]
 
 
@@ -84,4 +107,4 @@ def cluster(g: Graph, p: Params) -> list:
 
 
 if __name__ == "__main__":
-    run(compose(pca, knn, cluster))
+    run(compose(pca, knn, cluster, integrate=harmony))

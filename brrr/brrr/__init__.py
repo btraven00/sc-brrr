@@ -4,7 +4,7 @@ A module provides one function, `pipeline(adata, params) -> Result`, either writ
 directly or built with `compose(pca, knn, cluster)`, and ends with `run(pipeline)`.
 The driver owns the CLI the benchmark plan calls, loading, the warm-up, in-process
 replicates and their seeds, obkit phases (obkit-events.jsonl), SIGTERM, and writing the
-three omni-scrna outputs. See docs/challenge/module.md.
+three omni-scrna outputs (four with an integration step: {name}_corrected.tsv). See docs/challenge/module.md.
 """
 
 from __future__ import annotations
@@ -53,6 +53,7 @@ class Result:
     embedding: Any            # (n, n_components)
     graph: Graph
     clusters: Sequence[Any]   # (n,) labels, any hashable
+    corrected: Any = None     # (n, n_components): the integrated embedding the graph was built on, if any
 
 
 Pipeline = Callable[[ad.AnnData, Params], Result]
@@ -81,17 +82,25 @@ def phase(name: str) -> Iterator[dict]:
 
 def compose(pca: Callable[[ad.AnnData, Params], E],
             knn: Callable[[E, Params], Graph],
-            cluster: Callable[[Graph, Params], L]) -> Pipeline:
+            cluster: Callable[[Graph, Params], L],
+            integrate: Optional[Callable[[E, ad.AnnData, Params], Optional[E]]] = None) -> Pipeline:
     """Chain three steps; each runs in its own phase (pca, knn, cluster). The type checker
-    sees E flow from pca to knn, so a step that returns the wrong thing fails `mypy`."""
+    sees E flow from pca to knn, so a step that returns the wrong thing fails `mypy`.
+    `integrate` is the optional fourth step (phase integrate), between pca and knn: it gets the
+    embedding and the input (the batch is obs["batch"]) and returns the corrected embedding the
+    graph is built on, or None to leave this run un-integrated."""
     def pipeline(adata: ad.AnnData, p: Params) -> Result:
         with phase("pca"):
             emb = pca(adata, p)
+        corr = None
+        if integrate:
+            with phase("integrate"):
+                corr = integrate(emb, adata, p)
         with phase("knn"):
-            g = knn(emb, p)
+            g = knn(emb if corr is None else corr, p)
         with phase("cluster"):
             labels = cluster(g, p)
-        return Result(emb, g, labels)
+        return Result(emb, g, labels, corr)
     return pipeline
 
 
@@ -106,11 +115,14 @@ def _host(x: Any) -> Any:
 
 
 def _check(res: Result, n: int, p: Params) -> tuple:
-    emb = np.asarray(_host(res.embedding))
-    if emb.shape != (n, p.n_components):
-        raise ValueError(f"embedding has shape {emb.shape}, expected ({n}, {p.n_components})")
-    if not np.isfinite(emb).all():
-        raise ValueError("embedding has NaN or inf")
+    emb, corr = (None if x is None else np.asarray(_host(x)) for x in (res.embedding, res.corrected))
+    for what, m in (("embedding", emb), ("corrected embedding", corr)):
+        if m is None and what != "embedding":
+            continue
+        if m.shape != (n, p.n_components):
+            raise ValueError(f"{what} has shape {m.shape}, expected ({n}, {p.n_components})")
+        if not np.isfinite(m).all():
+            raise ValueError(f"{what} has NaN or inf")
     d, c = (sp.csr_matrix(_host(m)) for m in (res.graph.distances, res.graph.connectivities))
     for what, m in (("distances", d), ("connectivities", c)):
         if m.shape != (n, n):
@@ -118,16 +130,19 @@ def _check(res: Result, n: int, p: Params) -> tuple:
     labels = [str(x) for x in np.asarray(_host(res.clusters)).ravel()]
     if len(labels) != n:
         raise ValueError(f"{len(labels)} cluster labels for {n} cells")
-    return emb, d, c, labels
+    return emb, d, c, labels, corr
 
 
-def _write(out: Path, name: str, ids: list, emb, d, c, labels) -> None:
+def _write(out: Path, name: str, ids: list, emb, d, c, labels, corr=None) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    # {name}_embedding.tsv: header `cell_id PC1..PCn`, rows `<id> <values>` (omni-scrna)
-    cols = [f"PC{i + 1}" for i in range(emb.shape[1])]
-    with open(out / f"{name}_embedding.tsv", "w") as f:
-        f.write("cell_id\t" + "\t".join(cols) + "\n")
-        pd.DataFrame(emb, index=ids).to_csv(f, sep="\t", header=False)
+    # {name}_embedding.tsv: header `cell_id PC1..PCn`, rows `<id> <values>` (omni-scrna);
+    # {name}_corrected.tsv: the same with corrected_dim1..n (omni-scrna INTG8), only if integrated
+    for file, prefix, m in (("embedding", "PC", emb), ("corrected", "corrected_dim", corr)):
+        if m is None:
+            continue
+        with open(out / f"{name}_{file}.tsv", "w") as f:
+            f.write("cell_id\t" + "\t".join(f"{prefix}{i + 1}" for i in range(m.shape[1])) + "\n")
+            pd.DataFrame(m, index=ids).to_csv(f, sep="\t", header=False)
     # {name}_neighbors.h5: distances CSR at the root, /connectivities, /cell_ids
     with h5py.File(out / f"{name}_neighbors.h5", "w") as h5:
         h5.create_dataset("cell_ids", data=np.array(ids, dtype="S"))
