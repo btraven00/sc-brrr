@@ -28,7 +28,7 @@ stages:
         software_environment: huggingface
         repository: &hf {url: https://github.com/omnibenchmark/omni-huggingface, commit: dd042df5956fff3a022dde98a0fffa3e5517c503}
         parameters:
-          - &hao2021 {repo: btraven/sc-brrr-hao2021, repo_type: dataset, revision: 7ed7afcbfbdc9ae4efe2677d04ef4afc3c3ee5a4,
+          - &hao2021 {repo: btraven/sc-brrr-hao2021, repo_type: dataset, revision: 786bc6aa71139c7a24edbe01b0c3cf5b4be67202,
               files: hao2021_10k.h5ad, sha256: b23a2137bf6bea928dfc8e6e25c3c9dd05ed849c78ad1ed7d2c717bc3ade9ed8}
       - id: hao2021_50k
         provides: {size: "50k"}

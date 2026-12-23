@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
 W=${WORK:-$HOME/sc-brrr-work}
-REV=7ed7afcbfbdc9ae4efe2677d04ef4afc3c3ee5a4   # benchmark.yaml's dataset revision and hashes
+REV=786bc6aa71139c7a24edbe01b0c3cf5b4be67202   # benchmark.yaml's dataset revision and hashes
 declare -A SHA=([10k]=b23a2137bf6bea928dfc8e6e25c3c9dd05ed849c78ad1ed7d2c717bc3ade9ed8
                 [50k]=63860300ecca78e781113cc97e6e3f33f27ae56424759354b86cb43d0c6c76a2
                 [100k]=cbaf7e100968657b08384beccbd6a5e7d5b6327181a85c09c32fc817334ed754)
