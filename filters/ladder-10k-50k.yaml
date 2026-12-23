@@ -1,0 +1,30 @@
+# obfilter: the seeded ladder from 10k to 50k (10k, 15k, 20k, 30k, 50k x subsampling seeds 0-2; seed 0 at
+# 10k and 50k is the unseeded file); the exact reference + both baselines (every combo) + every metric.
+# Needs --with-capability cuda.
+picks:
+  data:
+    hao2021_10k: all
+    hao2021_10k_s1: all
+    hao2021_10k_s2: all
+    hao2021_15k_s0: all
+    hao2021_15k_s1: all
+    hao2021_15k_s2: all
+    hao2021_20k_s0: all
+    hao2021_20k_s1: all
+    hao2021_20k_s2: all
+    hao2021_30k_s0: all
+    hao2021_30k_s1: all
+    hao2021_30k_s2: all
+    hao2021_50k: all
+    hao2021_50k_s1: all
+    hao2021_50k_s2: all
+  pipeline:
+    reference: all
+    scanpy: all
+    rsc: all
+  metrics:
+    n_clusters: all
+    contract: all
+    ari: all
+    primary: all
+    secondary: all

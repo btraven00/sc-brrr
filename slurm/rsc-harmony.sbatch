@@ -25,7 +25,7 @@ mkdir -p "$W"/{bin,data,out}
 [ -x "$W/envs/rapids/bin/python" ] || "$W/bin/micromamba" create -y -q -r "$W/mamba" -p "$W/envs/rapids" -f envs/rapids.linux-64.lock.yml
 export PATH="$W/envs/rapids/bin:$PATH"
 export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
-nvidia-smi --query-gpu=name,memory.used,memory.total,driver_version --format=csv,noheader
+nvidia-smi --query-gpu=name,memory.used,memory.total,driver_version --format=csv,noheader || echo "nvidia-smi failed (going on: the run itself will tell)"
 
 for size in ${SIZES:-10k 50k 100k}; do
   f=$W/data/hao2021_$size.h5ad

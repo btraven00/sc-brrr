@@ -42,6 +42,87 @@ stages:
         repository: *hf
         parameters:
           - {<<: *hao2021, files: hao2021_100k.h5ad, sha256: cbaf7e100968657b08384beccbd6a5e7d5b6327181a85c09c32fc817334ed754}
+      # The seeded ladder between 10k and 50k (filters/ladder-10k-50k.yaml): sizes ~1.5x apart for the
+      # scaling fit, three subsampling seeds each. Seed 0 is nested, and at 10k and 50k it is the file
+      # above (hao2021_10k_s0.h5ad is hao2021_10k.h5ad, same sha256), so those two are not repeated.
+      - id: hao2021_10k_s1
+        provides: {size: "10k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_10k_s1.h5ad, sha256: bdc6e4c9fb9cfb8bbd3598364e9650b6ef7e63806f273bfc66246d6a34b2945b}
+      - id: hao2021_10k_s2
+        provides: {size: "10k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_10k_s2.h5ad, sha256: abdbe7b971601d2687b365b5ced1a22cc98605b223ace4d27efd78b414fc9268}
+      - id: hao2021_15k_s0
+        provides: {size: "15k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_15k_s0.h5ad, sha256: 5e74ed4ed8bada691c20f5f58280afaff0d729b5e484b043e990c5dcbb2f8afe}
+      - id: hao2021_15k_s1
+        provides: {size: "15k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_15k_s1.h5ad, sha256: 2315074416c0023a54afed926db0f6dff06b7d0e3e9aa7be734b38a04ab416ab}
+      - id: hao2021_15k_s2
+        provides: {size: "15k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_15k_s2.h5ad, sha256: e78a9df4fba56bf996e6e5655caaa1498a58d46e9e225360170f6ea1921784ff}
+      - id: hao2021_20k_s0
+        provides: {size: "20k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_20k_s0.h5ad, sha256: fd67a37d5552bc23a1bdc35b4c25e118995d4dded58be6ed371cd56a7500daf3}
+      - id: hao2021_20k_s1
+        provides: {size: "20k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_20k_s1.h5ad, sha256: 94537ff92f7b0d6841fd24433cfc5d8f1a784e8d938239fb37db7d31155987a2}
+      - id: hao2021_20k_s2
+        provides: {size: "20k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_20k_s2.h5ad, sha256: 144fc58bb1c6c61a006315c08e1c8d760a9e117648b21d6a7b9cd207d5b3d4a0}
+      - id: hao2021_30k_s0
+        provides: {size: "30k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_30k_s0.h5ad, sha256: b4f842d37ab98bcc67790e04131ec9c722546fd8c87301722b31ea40bee3ed8a}
+      - id: hao2021_30k_s1
+        provides: {size: "30k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_30k_s1.h5ad, sha256: 81307b059439177e205c5fa77d8633991c127d0760a70eb7aa917d1249504c22}
+      - id: hao2021_30k_s2
+        provides: {size: "30k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_30k_s2.h5ad, sha256: 2b1ecf0c1479cd39767fa36afee9ec02193c8bc09a268f05f7d3e2965a29e172}
+      - id: hao2021_50k_s1
+        provides: {size: "50k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_50k_s1.h5ad, sha256: 81c78e25017eb26594b1fda3d2462ee3629acddea9954faf5592fd04100d344c}
+      - id: hao2021_50k_s2
+        provides: {size: "50k"}
+        software_environment: huggingface
+        repository: *hf
+        parameters:
+          - {<<: *hao2021, files: hao2021_50k_s2.h5ad, sha256: 9bb534357e2305c6e0fe41f1eb76150564d32114f649b7d9f0f6fc42dc8168c2}
 
   # Timed stage. Every method writes the same three files.
   - id: pipeline
