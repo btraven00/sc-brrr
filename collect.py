@@ -3,9 +3,10 @@
 # requires-python = ">=3.11"
 # dependencies = ["polars>=1.0", "pyyaml"]
 # ///
-"""Gather every metric record of one runner run into runs/<id>/results/metrics.parquet.
+"""Gather every metric record of one run into one long table, with its provenance.
 
-    ./collect.py runs/<id>
+    ./collect.py runs/<id>     # a runner run  -> runs/<id>/results/metrics.parquet
+    ./collect.py de/out        # a plain `ob run` output dir -> <dir>/metrics.parquet (no runner measurements)
 
 Records (specs/README.md) come from three places, all turned into the same shape:
   - *_metrics.jsonl written by metrics modules, as they are;
@@ -14,7 +15,9 @@ Records (specs/README.md) come from three places, all turned into the same shape
     warm-up's warmup_walltime_s and warmup_step_walltime_s (rep empty; the driver logs it as
     `warmup:<step>` phases, the fuser in .fuse/warmup/obkit-events.jsonl).
 Each record then gets its subject's identity (dataset, stage, method, param hash, parameters,
-seed), the run's provenance and the catalog's columns (specs/metrics.yaml). Long format:
+seed, the module's repo and commit), its lineage as omni-scrna-analysis has it (`<STAGE>_module`
+and `<STAGE>_<param>` for every stage above and including the subject), the module that computed
+it (metric_module, metric_commit), the run's provenance and the catalog's columns (specs/metrics.yaml). Long format:
 one row per value; pivot for a wide view.
 """
 
@@ -117,21 +120,67 @@ def from_events(path, subject, warm=False):
     yield seeds
 
 
-def identity(subject, out):
-    """subject dir -> dataset, stage, method, param_hash, params (dirs alternate stage/method/.hash)."""
-    parts = Path(subject).parts
+def modules(meta):
+    """{"stage/module": (repo, commit)} from ob's run metadata: the plan, and modules.txt's full SHAs where it has them."""
+    mods = {}
+    if (f := meta / "benchmark.yaml").exists():
+        for st in yaml.safe_load(f.read_text()).get("stages") or []:
+            for mo in st.get("modules") or []:
+                r = mo.get("repository") or {}
+                mods[f"{st['id']}/{mo['id']}"] = (r.get("url"), None if r.get("commit") is None else str(r["commit"]))
+    if (f := meta / "modules.txt").exists():
+        for key, repo, commit in re.findall(r"^(\S+):\n\s+Repository:\s*(\S+)\n\s+Commit:\s*(\S+)", f.read_text(), re.M):
+            mods[key] = (repo, commit)
+    return mods
+
+
+def chain(rel):
+    """node dir below out -> [(stage, module, hash, dir)], shallow to deep (dirs alternate stage/module/.hash)."""
+    parts = Path(rel).parts
     if len(parts) < 3 or len(parts) % 3:
-        return {}
-    f = out / subject / "parameters.json"
-    return {"dataset": parts[1], "stage": parts[-3], "method": parts[-2], "param_hash": parts[-1].lstrip("."),
-            "params": f.read_text() if f.exists() else None}
+        return []
+    return [(parts[i], parts[i + 1], parts[i + 2].lstrip("."), Path(*parts[:i + 3])) for i in range(0, len(parts), 3)]
+
+
+def identity(subject, out, nodes, mods):
+    """subject -> dataset, stage, method, param_hash, params, repo, commit and the lineage columns.
+    A subject is a node dir, or module ids naming one (the DE track's `<dataset>/<fit>`): the
+    node whose chain of modules ends with them, if there is exactly one."""
+    c = chain(subject)
+    if not c:
+        want = Path(subject).parts
+        hits = [n for n in nodes if tuple(x[1] for x in n[-len(want):]) == want]
+        if len(hits) != 1:
+            return {}
+        c = hits[0]
+    row = {}
+    for stage, module, _, d in c:
+        f = out / d / "parameters.json"
+        row[f"{stage}_module"] = module
+        row |= {f"{stage}_{k}": str(v) for k, v in (json.loads(f.read_text()) if f.exists() else {}).items()}
+    stage, module, h, d = c[-1]
+    f = out / d / "parameters.json"
+    repo, commit = mods.get(f"{stage}/{module}", (None, None))
+    return {"dataset": c[0][1], "stage": stage, "method": module, "param_hash": h,
+            "params": f.read_text() if f.exists() else None, "repo": repo, "commit": commit, **row}
 
 
 def main(run):
-    out, m = run / "out", json.loads((run / "results" / "manifest.json").read_text())
-    rows, seeds = list(from_manifest(m, out)), {}
+    if (run / ".metadata" / "manifest.json").exists():   # a plain `ob run` output dir
+        out, dest = run, run / "metrics.parquet"
+        o = json.loads((run / ".metadata" / "manifest.json").read_text())
+        m = {"id": o["run_id"], "repo_commit": None, "image_id": None, "ob_version": o.get("ob_version")}
+        rows = []
+    else:
+        out, dest = run / "out", run / "results" / "metrics.parquet"
+        m = json.loads((run / "results" / "manifest.json").read_text())
+        rows = list(from_manifest(m, out))
+    seeds, mods = {}, modules(out / ".metadata")
+    nodes = [c for p in out.rglob("parameters.json") if ".snakemake" not in p.parts and (c := chain(p.parent.relative_to(out)))]
     for f in out.rglob("*_metrics.jsonl"):
-        rows += [json.loads(line) for line in f.read_text().splitlines() if line.strip()]
+        mod = f.parent.parent.name   # <stage>/[<group>/]<module>/.<hash>/<name>_metrics.jsonl
+        by = {"metric_module": mod, "metric_commit": mods.get(f"{f.relative_to(out).parts[0]}/{mod}", (None, None))[1]}
+        rows += [{**json.loads(line), **by} for line in f.read_text().splitlines() if line.strip()]
     for f in out.rglob("obkit-events.jsonl"):
         if ".snakemake" in f.parts:
             continue
@@ -143,7 +192,7 @@ def main(run):
         rows += recs
     df = pl.DataFrame([{**r, "attrs": json.dumps(r["attrs"]) if r.get("attrs") else None,
                         "value": None if r["value"] is None else float(r["value"]),
-                        **identity(r["subject"], out),
+                        **identity(r["subject"], out, nodes, mods),
                         "seed": (seeds.get(r["subject"]) or {}).get(r["rep"]),
                         **{k: CATALOG.get(r["metric"], {}).get(k) for k in ("group", "primary", "higher_is_better")},
                         "run_id": m["id"], "repo_commit": m["repo_commit"], "image_id": m["image_id"],
@@ -151,10 +200,10 @@ def main(run):
     unknown = sorted(set(df["metric"]) - set(CATALOG))
     if unknown:
         print(f"WARNING metrics not in specs/metrics.yaml: {unknown}")
-    df.write_parquet(run / "results" / "metrics.parquet")
+    df.write_parquet(dest)
     print(df.group_by("metric", "method").agg(pl.len().alias("n"), pl.col("value").median().alias("median"))
             .sort("metric", "method"))
-    print(f"{df.height} records -> {run / 'results' / 'metrics.parquet'}")
+    print(f"{df.height} records -> {dest}")
 
 
 if __name__ == "__main__":

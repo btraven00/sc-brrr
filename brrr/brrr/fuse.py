@@ -23,6 +23,13 @@ touches disk (obkit.cli refuses an input path that doesn't exist).
 A stage that writes or reads a handed-over type any other way fails the run, with the
 stage named: it can't be fused until its I/O goes through the module's shared functions.
 
+`--split 1`: every stage is its own process instead (`python3` or `Rscript`, by the script's
+suffix) and the files between them are real, as in a split ob run: for modules that can't
+hand over (R, or stages that read and write their files themselves: seurat, bixverse, brisc).
+The replicate and stage phases are timed the same way, so a stage's time then includes
+starting its interpreter, loading its libraries and its file I/O, and nothing stays warm
+between replicates.
+
 The fuser owns the event log: a stage's own init_logger() is ignored, so every phase,
 the module's included, lands in <output_dir>/obkit-events.jsonl (the warm-up's in
 .fuse/warmup/).
@@ -151,6 +158,13 @@ def run_stage(module, script, argv):
             raise RuntimeError(f"{script} exited with {e.code}") from None
 
 
+def run_split(module, script, argv):
+    """One stage script as its own process, from the module's directory."""
+    cmd = ["Rscript" if script.endswith(".R") else sys.executable, str(module / script)] + argv
+    if subprocess.run(cmd, cwd=module).returncode:
+        raise RuntimeError(f"{script} failed")
+
+
 def chain(module, stages, params, data, out, name, seed, h, unseeded=()):
     """Run the stages in order, each handed the last one's output in memory; return the
     output files (written by h.flush(), after the caller's timed phase)."""
@@ -174,6 +188,11 @@ def chain(module, stages, params, data, out, name, seed, h, unseeded=()):
             argv += ["--random_seed", str(seed)]
         for k, v in params.get(stage, {}).items():
             argv += [f"--{k}", str(v)]
+        if h is None:   # --split: real files, nothing to hand over
+            with phase(f"stage:{stage}"):
+                run_split(module, script, argv)
+            prev = ("--" + t.get("as", ids[i]), f)
+            continue
         with phase(f"stage:{stage}"):
             try:
                 run_stage(module, script, argv)
@@ -209,6 +228,7 @@ def main(argv=None):
     p.add_argument("--seed_stride", type=int, default=0)
     p.add_argument("--warmup_cells", type=int, default=0)
     p.add_argument("--unseeded", default="", help="stages that take no --random_seed, comma-separated")
+    p.add_argument("--split", type=int, default=0, help="1: each stage its own process, files in between")
     p.add_argument("--replicate", type=int, default=0)  # unused; separates same-seed output dirs
     a, rest = p.parse_known_args(argv)
     # omnibenchmark api >= 0.8 adds `--output <id>=<path>` per declared output. The fuser keeps
@@ -252,7 +272,8 @@ def main(argv=None):
     if a.warmup_cells and not whole:
         write_omni_h5(adata[: a.warmup_cells], work / "warmup.h5")
     del adata
-    h = Handoff(a.module)
+    h = None if a.split else Handoff(a.module)
+    flush = (lambda: None) if a.split else h.flush
     run = lambda data, d, seed: chain(a.module, stages, {**params, "_input_flag": a.input_flag, "_data_h5ad": a.data_h5ad},
                                       data, d, a.name, seed, h, unseeded)
 
@@ -261,7 +282,7 @@ def main(argv=None):
             real_init(dir=str(work / "warmup"))
             with phase("warmup"):
                 run(work / ("input.h5" if whole else "warmup.h5"), work / "warmup", a.random_seed)
-            h.flush()
+            flush()
         real_init(dir=str(out))
         if a.warmup_cells:  # one marker in the main log, so its timeline shows the warm-up
             obl.emit("warmup", "end", attrs={"log": ".fuse/warmup/obkit-events.jsonl"})
@@ -274,7 +295,7 @@ def main(argv=None):
                 files = run(work / "input.h5", out / f"rep{r}", seed)
                 attrs["rss_mb"] = _rss_mb()
             with phase("write"):  # the stages' outputs, to disk, outside the replicate
-                h.flush()
+                flush()
             if r == 0:  # the declared outputs are replicate 0's
                 for f in files:
                     shutil.copy(f, out / f.name)
