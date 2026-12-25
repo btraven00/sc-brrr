@@ -127,14 +127,14 @@ class RHandoff:
         self.proc.stdin.flush()
         line = self.replies.readline()
         if not line:
-            raise RuntimeError(f"the R process died (exit {self.proc.wait()}) in {' '.join(map(str, cmd[:2]))}")
+            raise RuntimeError(f"the R process died (exit {self.proc.wait()}) in {' '.join(map(str, cmd[:3:2]))}")
         status, msg, memo, served, _ = line.rstrip("\n").split("\t")
         self.memo, self.served = set(filter(None, memo.split("|"))), set(filter(None, served.split("|")))
         if status != "ok":
-            raise RuntimeError(f"{' '.join(map(str, cmd[:2]))}: {msg}")
+            raise RuntimeError(f"{' '.join(map(str, cmd[:3:2]))}: {msg}")
 
     def stage(self, module, script, argv):
-        self._call("run", module / script, *argv)
+        self._call("run", obl._state["log_file"], module / script, *argv)   # the log the phases go to now
 
     def flush(self):
         self._call("flush")

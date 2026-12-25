@@ -1,7 +1,7 @@
 # One R process that runs a module's R stage scripts, unchanged, for the fuser (fuse.py, RHandoff):
 # the R side of its in-memory handoff. Started once per fused run, so packages stay loaded.
 #   Rscript fuse_worker.R REPLY_FD WRITERS READERS     (names comma-separated; cwd: the module)
-# stdin, one command per line, tab-separated:  run <script> <argv...>  |  flush
+# stdin, one command per line, tab-separated:  run <event log> <script> <argv...>  |  flush
 # reply on REPLY_FD, one line, tab-separated:  ok|error  <message>  <kept paths>  <served paths>   (paths: |)
 local({
   a <- base::commandArgs(TRUE)
@@ -49,6 +49,7 @@ local({
       invisible(r)
     }
     src$quit <- src$q <- stop_quit
+    src$logger_init <- function(...) invisible(NULL)   # a stage's phases go to the fuser's event log
     stage <- new.env(parent = src)
     for (e in parse(script)) eval(e, stage)
   }
@@ -61,7 +62,11 @@ local({
   while (length(line <- readLines(input, 1))) {
     cmd <- strsplit(line, "\t", fixed = TRUE)[[1]]
     msg <- tryCatch({
-      if (cmd[1] == "run") { script <- cmd[2]; argv <- cmd[-(1:2)]; run() } else flush_files()
+      if (cmd[1] == "run") {
+        if (requireNamespace("obkit", quietly = TRUE)) obkit::logger_init(file = cmd[2])
+        script <- cmd[3]; argv <- cmd[-(1:3)]
+        run()
+      } else flush_files()
       NULL
     }, error = function(e) gsub("[\t\n]+", " ", conditionMessage(e)))
     writeLines(paste(if (is.null(msg)) "ok" else "error", if (is.null(msg)) "" else msg,
