@@ -1,6 +1,6 @@
 # Host profile for runner.py. Per-job cores, memory and time come from the plan's
 # `resources:` (via the generated Snakefile); these are only what the plan can't say.
-image: localhost/sc-brrr-base:ob-4e3e526   # needs ob with omnibenchmark#395; ghcr.io/btraven00/sc-brrr-base:ob-<ref> once pull auth is set
+image: localhost/sc-brrr-base:ob-4e3e526-trixie   # needs ob with omnibenchmark#395; ghcr.io/btraven00/sc-brrr-base:ob-<ref> once pull auth is set
 default_mem_mb: 6144     # rules without mem_mb (data, metrics)
 default_runtime: 30      # minutes, rules without runtime
 term_grace_s: 10         # SIGTERM this long before the hard --timeout kill

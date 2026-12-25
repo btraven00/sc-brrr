@@ -1,0 +1,14 @@
+# bixverse (Rust core, R API): its omni-scrna module's stage scripts, fused in one R process.
+# 0.1.2: same as 0.1.1, for the trixie base image (glibc 2.41): its packages need glibc 2.38+.
+name: "bixverse 0.10.0: omni-scrna/bixverse, PCA (centred, unscaled) -> kNN + SNN -> Leiden, fused"
+tool: bixverse
+runtime: r
+repository:
+  url: https://github.com/btraven00/sc-brrr
+  commit: 9cb50ec651e6268666dfc1e35dc949d6f1602500
+  entrypoint: fuse
+parameters:
+  # TODO: point to main once omni-scrna/bixverse#3 is merged
+  - module: https://github.com/omni-scrna/bixverse@f3d419e185768aaeb425b4509a9bca95bf59b371
+    stages: pca=pca.R,knn=knn.R,cluster=cluster.R
+    pca_scale: "False"  # centred only, as the reference and the baselines (bixverse's default scales genes to unit variance)

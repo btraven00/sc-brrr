@@ -1,7 +1,8 @@
 # Base image for scoring runs: ob + conda + denet, nothing else. Methods bring their own conda envs.
 # podman build -t sc-brrr-base:0.7.0 .
 # Unmerged ob branch: --build-arg OB=git+https://github.com/omnibenchmark/omnibenchmark@<branch> -t sc-brrr-base:<branch>
-FROM debian:bookworm-slim
+# trixie (glibc 2.41): some conda packages (almost-conductor: bixverse, Seurat, rhdf5) need glibc 2.38+ and do not declare it
+FROM debian:trixie-slim
 
 # git: ob clones module repos; ca-certificates: HTTPS for the setup step
 RUN apt-get update \
