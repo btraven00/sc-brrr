@@ -5,7 +5,7 @@ tool: seurat
 runtime: r
 repository:
   url: https://github.com/btraven00/sc-brrr
-  commit: 6179e5f8beaf917d2ea7e91aa333a1860221dee1
+  commit: 9cb50ec651e6268666dfc1e35dc949d6f1602500
   entrypoint: fuse
 parameters:
   # TODO: point to omni-scrna/seurat main once #17 (the kNN stage) is merged; this is that PR's head

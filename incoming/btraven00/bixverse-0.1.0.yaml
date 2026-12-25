@@ -4,10 +4,10 @@ tool: bixverse
 runtime: r
 repository:
   url: https://github.com/btraven00/sc-brrr
-  commit: 6179e5f8beaf917d2ea7e91aa333a1860221dee1
+  commit: 9cb50ec651e6268666dfc1e35dc949d6f1602500
   entrypoint: fuse
 parameters:
-  # TODO: point to main once the shared I/O change is merged
-  - module: https://github.com/omni-scrna/bixverse@dec71cc6d64499471eae1e44b20a27bb9fc2bbfa
+  # TODO: point to main once omni-scrna/bixverse#3 is merged
+  - module: https://github.com/omni-scrna/bixverse@f3d419e185768aaeb425b4509a9bca95bf59b371
     stages: pca=pca.R,knn=knn.R,cluster=cluster.R
     pca_scale: "False"  # centred only, as the reference and the baselines (bixverse's default scales genes to unit variance)

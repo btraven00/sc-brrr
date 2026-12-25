@@ -5,10 +5,10 @@ tool: brisc
 runtime: python
 repository:
   url: https://github.com/btraven00/sc-brrr
-  commit: 6179e5f8beaf917d2ea7e91aa333a1860221dee1
+  commit: 9cb50ec651e6268666dfc1e35dc949d6f1602500
   entrypoint: fuse
 parameters:
-  # TODO: point to main once omni-scrna/brisc#3 (brisc 0.3.0, --scale) and the shared I/O change on top of it are merged
+  # TODO: point to main once omni-scrna/brisc#3 and #4 (on top of it) are merged
   - module: https://github.com/omni-scrna/brisc@d23d0623f3dc0a94eb654de84369c352e72fc76e
     stages: pca=pca.py,knn=knn.py,cluster=cluster.py
     pca_scale: "False"  # centred only, as the reference and the baselines (brisc's default scales genes to unit variance)
