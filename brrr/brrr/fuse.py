@@ -23,9 +23,13 @@ touches disk (obkit.cli refuses an input path that doesn't exist).
 A stage that writes or reads a handed-over type any other way fails the run, with the
 stage named: it can't be fused until its I/O goes through the module's shared functions.
 
+R stages work the same way in one R process that lives for the whole run (fuse_worker.R): the
+functions wrapped are the ones the stages source() from the module's src/. A chain is all Python
+or all R.
+
 `--split 1`: every stage is its own process instead (`python3` or `Rscript`, by the script's
 suffix) and the files between them are real, as in a split ob run: for modules that can't
-hand over (R, or stages that read and write their files themselves: seurat, bixverse, brisc).
+hand over (stages that read and write their files themselves, e.g. seurat).
 The replicate and stage phases are timed the same way, so a stage's time then includes
 starting its interpreter, loading its libraries and its file I/O, and nothing stays warm
 between replicates.
@@ -97,6 +101,46 @@ class Handoff:
         for real, obj, path, a, k in self.queue:
             real(obj, path, *a, **k)
         self.memo, self.queue, self.served = {}, [], set()
+
+    def stage(self, module, script, argv):
+        run_stage(module, script, argv)
+
+    rss_mb = staticmethod(_rss_mb)
+
+
+class RHandoff:
+    """The same for a module whose stages are R scripts: they all run in one R process
+    (fuse_worker.R), which keeps the objects; here are only the paths it holds and has served."""
+
+    def __init__(self, module):
+        writers = {t["handoff"]["write"] for t in TYPES.values()} | set(SPEC.get("deferred_writers", []))
+        readers = {t["handoff"]["read"] for t in TYPES.values()}
+        self.memo, self.served = set(), set()
+        r, w = os.pipe()
+        self.proc = subprocess.Popen(["Rscript", str(Path(__file__).with_name("fuse_worker.R")), str(w), ",".join(sorted(writers)),
+                                      ",".join(sorted(readers))], cwd=module, stdin=subprocess.PIPE, text=True, pass_fds=[w])
+        os.close(w)
+        self.replies = os.fdopen(r)
+
+    def _call(self, *cmd):
+        self.proc.stdin.write("\t".join(map(str, cmd)) + "\n")
+        self.proc.stdin.flush()
+        line = self.replies.readline()
+        if not line:
+            raise RuntimeError(f"the R process died (exit {self.proc.wait()}) in {' '.join(map(str, cmd[:2]))}")
+        status, msg, memo, served, _ = line.rstrip("\n").split("\t")
+        self.memo, self.served = set(filter(None, memo.split("|"))), set(filter(None, served.split("|")))
+        if status != "ok":
+            raise RuntimeError(f"{' '.join(map(str, cmd[:2]))}: {msg}")
+
+    def stage(self, module, script, argv):
+        self._call("run", module / script, *argv)
+
+    def flush(self):
+        self._call("flush")
+
+    def rss_mb(self):
+        return round(int(Path(f"/proc/{self.proc.pid}/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20, 1)
 
 
 def write_omni_h5(adata, path):
@@ -198,7 +242,7 @@ def chain(module, stages, params, data, out, name, seed, h, unseeded=()):
             continue
         with phase(f"stage:{stage}"):
             try:
-                run_stage(module, script, argv)
+                h.stage(module, script, argv)
             except Exception as e:
                 if i and str(Path(prev[1]).absolute()) not in h.served:  # on disk it is an empty placeholder
                     raise RuntimeError(f"stage {stage} failed before reading {prev[0][2:]} through "
@@ -248,6 +292,9 @@ def main(argv=None):
     a.module = module_dir(a.module)
     ours = Path(__file__).resolve().parents[2] / "baselines"  # stage scripts the modules don't have
     stages = [(s, f if (a.module / f).exists() else str(ours / f)) for s, f in (x.split("=", 1) for x in a.stages.split(","))]
+    r_stages = {f.endswith(".R") for _, f in stages}
+    if len(r_stages) > 1 and not a.split:
+        p.error("--stages mixes Python and R: they can't share a process (--split 1 runs them apart)")
     unseeded = set(filter(None, a.unseeded.split(",")))
     if unseeded - {s for s, _ in stages}:
         p.error(f"--unseeded {a.unseeded}: not stages of --stages {a.stages}")
@@ -282,7 +329,7 @@ def main(argv=None):
     if a.warmup_cells and not whole:
         write_omni_h5(adata[: a.warmup_cells], work / "warmup.h5")
     del adata
-    h = None if a.split else Handoff(a.module)
+    h = None if a.split else (RHandoff if r_stages == {True} else Handoff)(a.module)
     flush = (lambda: None) if a.split else h.flush
     run = lambda data, d, seed: chain(a.module, stages, {**params, "_input_flag": a.input_flag, "_data_h5ad": a.data_h5ad},
                                       data, d, a.name, seed, h, unseeded)
@@ -303,7 +350,7 @@ def main(argv=None):
             with phase("replicate") as attrs:
                 attrs.update(replicate=r, seed=seed)
                 files = run(work / "input.h5", out / f"rep{r}", seed)
-                attrs["rss_mb"] = _rss_mb()
+                attrs["rss_mb"] = h.rss_mb() if h else _rss_mb()
             with phase("write"):  # the stages' outputs, to disk, outside the replicate
                 flush()
             if r == 0:  # the declared outputs are replicate 0's
