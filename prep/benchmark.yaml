@@ -112,6 +112,8 @@ stages:
         software_environment: scanpy
         repository: {url: https://github.com/btraven00/sc-brrr, commit: 9c182aa, entrypoint: export}
         parameters:
-          - n_cells: [10000, 50000, 100000]   # Phase 0 ladder; Phase 1 uses a larger atlas
-            random_seed: 0
+          # Phase 0 ladder (10k, 50k, 100k) plus the sizes between, ~1.5x apart, for the scaling fit;
+          # 154,283 cells pass the filters, so 150k is the top. Phase 1 uses a larger atlas.
+          - n_cells: [10000, 15000, 20000, 30000, 50000, 75000, 100000, 150000]
+            random_seed: [0, 1, 2]   # one nested chain per seed; the files are named <size>_s<seed>
             obs: "batch=donor_id,label_l1=celltype.l1"   # obs["label"] is celltype.l2 (DATA's labels_var)

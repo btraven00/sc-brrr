@@ -65,7 +65,7 @@ Fidelity against the reference is computed in a gather, because only there does 
   [FETCH], [`omni-data` + hapiq ≥ 0.1.1, VCP `6a52e2c83319362a04b3a02e` (= CELLxGENE `4078abd1`), sha256-checked],
   [DATA], [`cxg-adapt` (`prep/adapt.py`): CELLxGENE layout → omni-scrna DATA contract (counts from `raw.X`, symbols as var index, `celltype.l2` labels, `donor_id` batch, `Doublet` dropped)],
   [FILT, NORM, FEAT], [omni-scrna `split-stages-plan` \@ `dfc8ee9`, unchanged: `fi-scrapper` → `nr-scanpy` (`log1pCP10k`) → `fe-scanpy` (`pearson_residuals`, 2,000). Only the output templates change, from `{dataset}_*` to `{name}_*`, because api 0.7.0 passes the module id as `--name`.],
-  [EXPORT], [`ladder` (`prep/export.py`): one h5ad per size, nested stratified subsampling, seed 0],
+  [EXPORT], [`ladder` (`prep/export.py`): one h5ad per size and seed (8 sizes from 10k to 150k, seeds 0 to 2: `hao2021_<size>_s<seed>.h5ad`), nested stratified subsampling within a seed],
   [CONVERT], [#tbd[h5ad (native), AnnData zarr, other formats only if entries ask for them; directory formats archived per size]],
 )
 
