@@ -32,8 +32,14 @@ Intel, OpenBLAS, scanpy against its own reference (mean over replicates):
 | reference, ARI between its own seeds | 0.934 | 0.925 |
 | same-seed reruns identical | yes | yes |
 
-Intel, MKL: environments built and checked (numpy reports MKL 2026.1); runs submitted, results
-to be added here.
+Intel, MKL (numpy reports MKL 2026.1): the same table. In all 22 runs (10k and 50k, 6 same-seed and 5
+seeded each) the cluster labels are identical to the OpenBLAS arm's, file for file, so every metric
+computed from them is too. The embeddings differ in the last digits only: PCA error is 7e-14 to
+2e-13 in this arm, 1e-13 to 2e-13 in the other.
+
+Times are not compared: the MKL runs shared the node with a 16-core scoring job, the OpenBLAS runs
+did not (50k replicate 25.8 s against 20.3 s, slower in every step, including Leiden, which hardly
+uses BLAS). That needs a rerun of both arms on an idle node.
 
 AMD, OpenBLAS: to be taken from the runner's scanpy baseline on the same plan.
 
