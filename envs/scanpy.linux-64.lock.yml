@@ -108,7 +108,7 @@ dependencies:
 - https://conda.anaconda.org/conda-forge::numba=0.68.0=py314hf3b331d_1
 - https://conda.anaconda.org/conda-forge::numcodecs=0.17.1=py314h12ceea2_0
 - https://conda.anaconda.org/conda-forge::numpy=2.5.4=py314hd3a7d6b_0
-- https://repo.prefix.dev/almost-conductor::obkit=0.2.0=pyh4616a5c_0
+- obkit=0.2.0=pyh4616a5c_0
 - https://conda.anaconda.org/conda-forge::openjpeg=2.5.4=heb1ab33_2
 - https://conda.anaconda.org/conda-forge::openssl=3.6.5=h781a0a9_0
 - https://conda.anaconda.org/conda-forge::packaging=26.3=pyhc364b38_0
