@@ -118,6 +118,9 @@ def write_omni_h5(adata, path):
         g.create_dataset("barcodes", data=np.array(adata.obs_names, dtype="S"))
 
 
+PROTOCOL = {"pca": "n_components", "knn": "n_neighbors", "cluster": "resolution"}   # stage: its protocol flag
+
+
 def module_dir(spec):
     """--module: a local checkout, or `<git url>@<commit>`. A commit is looked up in
     $BRRR_MODULES (the runner fetches every one the plan names during setup, while the
@@ -230,11 +233,18 @@ def main(argv=None):
     p.add_argument("--unseeded", default="", help="stages that take no --random_seed, comma-separated")
     p.add_argument("--split", type=int, default=0, help="1: each stage its own process, files in between")
     p.add_argument("--replicate", type=int, default=0)  # unused; separates same-seed output dirs
+    # The protocol's values as score.py passes them to an entry (docs/challenge/module.md): each goes to
+    # the stage of that name, so a fused module can be submitted as it is.
+    for k in PROTOCOL.values():
+        p.add_argument(f"--{k}")
     a, rest = p.parse_known_args(argv)
     # omnibenchmark api >= 0.8 adds `--output <id>=<path>` per declared output. The fuser keeps
     # writing <output_dir>/<name>_<stage>.<ext>, which is where those paths point when the plan
     # declares `{module.id}_embedding.tsv`, `{module.id}_neighbors.h5`, `{module.id}_clusters.tsv`.
     rest = [x for i, x in enumerate(rest) if x != "--output" and not (i and rest[i - 1] == "--output")]
+    for stage, k in PROTOCOL.items():
+        if getattr(a, k) is not None:
+            rest += [f"--{stage}_{k}", getattr(a, k)]
     a.module = module_dir(a.module)
     ours = Path(__file__).resolve().parents[2] / "baselines"  # stage scripts the modules don't have
     stages = [(s, f if (a.module / f).exists() else str(ours / f)) for s, f in (x.split("=", 1) for x in a.stages.split(","))]
