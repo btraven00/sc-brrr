@@ -7,7 +7,7 @@ mkdir -p "$W"/{bin,data,out,envs}
 
 # mkenv NAME: $W/envs/NAME from envs/NAME.linux-64.lock.yml (the plan's lock), on first use
 mkenv() {
-  [ -x "$W/bin/micromamba" ] || curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C "$W" bin/micromamba
+  [ -x "$W/bin/micromamba" ] || { curl -fsSL -o "$W/bin/micromamba" https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-64 && chmod +x "$W/bin/micromamba"; }   # the plain binary: the .tar.bz2 needs bzip2, which not every node has
   [ -x "$W/envs/$1/bin/python" ] || "$W/bin/micromamba" create -y -q -r "$W/mamba" -p "$W/envs/$1" -f "envs/$1.linux-64.lock.yml"
 }
 

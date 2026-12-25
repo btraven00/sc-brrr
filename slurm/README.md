@@ -9,6 +9,7 @@ Submit from a checkout on the login node (`mkdir -p logs` once):
 | Job | What it does | Needs |
 | --- | --- | --- |
 | `sbatch slurm/rsc-harmony.sbatch` | rapids-singlecell PCA -> Harmony -> kNN -> Leiden, fused; the plan's two arms (6 same-seed replicates, 5 seeds) | 1 GPU, 8 cores, 16 GB; ~2 min for 10k, 50k and 100k on an L4 once the env exists |
+| `sbatch slurm/scanpy.sbatch` | the plan's CPU baseline (scanpy, fused), same two arms; for another machine, e.g. the Intel node: `WORK=~/sc-brrr-work-intel sbatch -p bigmem slurm/scanpy.sbatch`, then `score.sbatch` with the same `WORK` | 8 cores, 16 GB, no GPU |
 | `sbatch slurm/score.sbatch` | the exact reference each run is judged against, then `ari`, `primary` and `secondary` over every run of a size | 16 cores, 48 GB, no GPU |
 
 Both take `SIZES` (default `10k 50k 100k`; any file label of the dataset, e.g. `15k_s1`) and `WORK`
