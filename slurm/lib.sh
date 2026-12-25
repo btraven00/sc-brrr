@@ -6,9 +6,10 @@ HF=https://huggingface.co/datasets/btraven/sc-brrr-hao2021/resolve/$REV
 mkdir -p "$W"/{bin,data,out,envs}
 
 # mkenv NAME: $W/envs/NAME from envs/NAME.linux-64.lock.yml (the plan's lock), on first use
+# ENVSUFFIX=-mkl takes envs/NAME-mkl.linux-64.lock.yml instead (envs/mkl.sh): use it with a WORK of its own.
 mkenv() {
   [ -x "$W/bin/micromamba" ] || { curl -fsSL -o "$W/bin/micromamba" https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-64 && chmod +x "$W/bin/micromamba"; }   # the plain binary: the .tar.bz2 needs bzip2, which not every node has
-  [ -x "$W/envs/$1/bin/python" ] || "$W/bin/micromamba" create -y -q -r "$W/mamba" -p "$W/envs/$1" -f "envs/$1.linux-64.lock.yml"
+  [ -x "$W/envs/$1/bin/python" ] || "$W/bin/micromamba" create -y -q -r "$W/mamba" -p "$W/envs/$1" -f "envs/$1${ENVSUFFIX:-}.linux-64.lock.yml"
 }
 
 # fetch SIZE: $W/data/hao2021_SIZE.h5ad, downloaded on first use, checked against the revision's SHA256SUMS.
