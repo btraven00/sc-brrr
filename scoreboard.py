@@ -12,7 +12,8 @@ that score.py committed, next to the static page that renders it (scoreboard/ind
 for the charts. The entry's own records: the reference runs in every job and isn't ranked, only its
 seed-to-seed agreement is kept, as the noise floor (`q`). The page shows the latest version of each entry.
 results.parquet: every record of every result (reference included), long format as collect.py
-writes it, with the result's identity (account, entry, version, plan, host, size, tool, runtime, submitted).
+writes it, with the result's identity (account, entry, version, plan, host, size, dataset, tool, runtime,
+submitted). There `dataset` is the display name; collect.py's `dataset`, the data module's id, is `data_id`.
 """
 
 import json
@@ -30,10 +31,13 @@ QUALITY = ["ari_ref", "balanced_ari_ref", "nvi_ref", "ari_l1", "balanced_ari_l1"
            "rerun_ari_seeds", "rerun_ari_same_seed", "rerun_nvi_seeds", "rerun_nvi_same_seed"]
 
 
+DATASETS = {"hao2021": "hao2021-subsample"}   # data module id up to its first _ -> display name; default: itself
+
+
 def dataset(d):
-    """The dataset of a result dir, without its size: hao2021_10k at size 10k is hao2021."""
+    """The display name of a result dir's dataset; its data module's id is <dataset>_<size>[_s<seed>]."""
     ids = pl.read_parquet(d / "metrics.parquet", columns=["dataset"])["dataset"].drop_nulls()
-    return ids[0].removesuffix(f"_{d.name}") if len(ids) else None
+    return DATASETS.get(p := ids[0].split("_")[0], p) if len(ids) else None
 
 
 def quality(df, method):
@@ -139,8 +143,8 @@ def main(root):
     for f in sorted(root.glob("*/*/*/*/*/*/metrics.parquet")):
         acct, name, ver, plan, hid, size = f.parent.relative_to(root).parts
         e = row_of[f.parent]
-        ident = {**{k: e[k] for k in ("entry", "plan", "host", "size", "tool", "runtime", "device", "submitted", "baseline")}, "version": ver}
-        frames.append(pl.read_parquet(f).with_columns(
+        ident = {**{k: e[k] for k in ("entry", "dataset", "plan", "host", "size", "tool", "runtime", "device", "submitted", "baseline")}, "version": ver}
+        frames.append(pl.read_parquet(f).rename({"dataset": "data_id"}).with_columns(
             account=pl.lit(e["entry"].split("/")[0]), **{f"entry_{k}" if k in ("version", "size") else k: pl.lit(v)
                                                         for k, v in ident.items()}))
     if frames:   # results from different collect.py versions can differ in columns

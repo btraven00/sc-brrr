@@ -83,7 +83,7 @@
 <script>
 const COLS = [
   // entry carries tool · runtime · device underneath, version its commit and time its n, as tooltips
-  ["entry", "entry"], ["version", "ver"], ["size", "size / host"], ["status", "status"],
+  ["entry", "entry"], ["version", "ver"], ["dataset", "dataset"], ["size", "size / host"], ["status", "status"],
   ["walltime", "time/rep", 3],   // ± sd underneath
   ["pca", "pca", 3], ["knn", "knn", 3], ["cluster", "cluster", 3],
   ["warmup", "warm-up", 1], ["time_to_result", "1st result", 1], ["mem_mb", "mem MB", 0], ["vram_mb", "VRAM MB", 0], ["cores", "cores", 1], ["growth_mb", "growth MB/rep", 1],
@@ -114,11 +114,16 @@ const cellsOf = sz => { const [, n, u] = sz.match(/^([\d.]+)([km]?)/i) ?? [, NaN
 // end of check
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
 
+// at the revision the result was scored on; no link if the result doesn't record its source
+const dataLink = e => !e.data_repo ? esc(e.dataset ?? "unknown") :
+  `<a href="https://huggingface.co/${e.data_repo_type === "dataset" ? "datasets/" : ""}${esc(encodeURI(e.data_repo))}/tree/${encodeURIComponent(e.data_revision ?? "main")}" title="${esc(e.data_repo)} at ${esc(e.data_revision ?? "main")}">${esc(e.dataset)}</a>`;
+
 function cell(e, [k, , dp], max) {
   const v = e[k];
   if (k === "status") return `<td class="${v === "ok" ? "ok" : "bad"}">${esc(v)}</td>`;
   if (k === "contract_failed") return v == null ? `<td class="dim">–</td>` : `<td class="${v ? "bad" : "ok"}">${v ? v + " failed" : "ok"}</td>`;
   if (k === "entry") return `<td title="${esc(v)}: ${esc(e.label)}">${esc(e.name)}${e.baseline ? '<span class="tag">baseline</span>' : ""}<small>${[e.tool, e.runtime, e.device].map(x => esc(x ?? "?")).join(" · ")}</small></td>`;
+  if (k === "dataset") return `<td class="dim">${dataLink(e)}</td>`;
   if (k === "submitted") return `<td class="dim" title="submitted ${esc(v ?? "?")}, scored ${esc(e.scored)}">${esc(v?.slice(0, 10) ?? "–")}<small>scored ${esc(e.scored?.slice(0, 10))}</small></td>`;
   if (k === "n_clusters") return v == null ? `<td class="num dim">–</td>` :
     `<td class="num" title="the most frequent of ${e.n_clusters_n} cluster counts, + up to the largest, − down to the smallest${e.n_clusters_n <= 2 ? " (one count per seed arm: stored before every replicate was counted)" : ", one per replicate"}">${v}<small>+${e.n_clusters_up}/−${e.n_clusters_down}</small></td>`;
@@ -184,8 +189,8 @@ const embed = (el, spec, room = 90, opts = {}) => vegaEmbed(el, { $schema: "http
 
 function charts(rows, reps, el) {
   const label = labels(rows), row = new Map(rows.map(r => [line(r) + r.version, r]));
-  el.innerHTML = `<div class="wide"><h3>time per replicate (s): every replicate, ◆ median · median step time (s)</h3><div class="c1"></div></div>
-    <div class="wide"><h3>time vs peak memory (RAM + VRAM), by tool (dot size: env MB); a point without room for its name: hover</h3><div class="c3"></div></div>`;
+  el.innerHTML = `<div class="wide"><h3>time per replicate (s): every replicate, ◆ median · median step time (s) · ${esc(rows[0].dataset)}</h3><div class="c1"></div></div>
+    <div class="wide"><h3>time vs peak memory (RAM + VRAM), by tool (dot size: env MB); a point without room for its name: hover · ${esc(rows[0].dataset)}</h3><div class="c3"></div></div>`;
   // one chart, two panels on one y-axis: an entry is one row across both, so they can't drift apart
   const timed = rows.filter(r => r.walltime != null), y = rowsY(timed.map(label));
   const room = 40 + 6.2 * Math.max(...rows.map(r => label(r).length));
@@ -249,6 +254,7 @@ function quality(rows, el) {
   QUALITY.forEach(([group, note, panels], g) => {
     panels = panels.filter(([, m]) => rows.some(r => r.q[m]));
     if (!panels.length) return;
+    note += ` · ${esc(rows[0].dataset)}`;
     const extra = g === 2;   // the labels: secondary, folded
     el.insertAdjacentHTML("beforeend", (extra ? `<details><summary>${group} (${note})</summary><div class="charts">` : `<h2>${group} <small>· ${note}</small></h2>`)
       + panels.map(([t, m]) => `<div><h3>${t}</h3><div class="q-${m}"></div></div>`).join("") + (extra ? "</div></details>" : ""));
@@ -294,13 +300,13 @@ function scaling(rows, el) {
     .filter(l => l.f.walltime).sort((a, b) => a.r.order < b.r.order ? -1 : a.r.order > b.r.order ? 1 : 0);
   if (!fits.length) { el.innerHTML = "<p>no entry with 3 ok sizes in this selection</p>"; return; }
   const pct = v => (100 * v).toFixed(v < 0.1 ? 1 : 0) + "%";
-  el.innerHTML = `<p>Median time per replicate at each size, and the power law t = a · n^b fitted to it (least squares on log-log) for
+  el.innerHTML = `<p>Median time per replicate at each size of ${esc(rows[0].dataset)}, and the power law t = a · n^b fitted to it (least squares on log-log) for
     every entry with at least 3 ok sizes of the same version, plan and host. b = 1: twice the cells, twice the time. With 3 sizes the
     fit has one degree of freedom, so b describes these runs and has no confidence interval; under it, the largest relative
     residual. Fixed overheads pull b down at small n. Lines stop at the measured range: don't extrapolate them.</p>
-    <div class="c5"></div><div class="wrap"><table class="fit"><thead><tr><th>entry</th><th>version / plan</th><th>host</th><th>sizes</th>${STEPS.map(([, h]) => `<th>b, ${h}</th>`).join("")}</tr></thead>
+    <div class="c5"></div><div class="wrap"><table class="fit"><thead><tr><th>entry</th><th>version / plan</th><th>host</th><th>dataset</th><th>sizes</th>${STEPS.map(([, h]) => `<th>b, ${h}</th>`).join("")}</tr></thead>
     <tbody>${fits.map(({ r, rs, f }) => `<tr${r.baseline ? ' class="baseline"' : ""}><td title="${esc(r.entry)}">${esc(r.name)}<small>${esc(r.tool)}</small></td>
-      <td class="dim">${esc([...new Set(rs.map(x => x.version))].join(", "))}<small>plan ${esc(r.plan)}</small></td><td class="dim">${esc(r.host)}</td><td class="dim">${esc(rs.map(x => x.size).join(" "))}</td>
+      <td class="dim">${esc([...new Set(rs.map(x => x.version))].join(", "))}<small>plan ${esc(r.plan)}</small></td><td class="dim">${esc(r.host)}</td><td class="dim">${dataLink(rs.find(x => x.data_repo) ?? r)}</td><td class="dim">${esc(rs.map(x => x.size).join(" "))}</td>
       ${STEPS.map(([k]) => f[k] ? `<td class="num">${f[k].b.toFixed(2)}<small>max resid ${pct(f[k].resid)}</small></td>` : '<td class="num dim">–</td>').join("")}</tr>`).join("")}</tbody></table></div>`;
   const pts = fits.flatMap(({ rs, who, f }) => rs.map((r, i) => ({ who, tool: r.tool, size: r.size, cells: r.cells, walltime: r.walltime,
     fitted: f.walltime.at(r.cells), b: f.walltime.b, end: i === rs.length - 1 })));
@@ -349,9 +355,8 @@ fetch("scoreboard.json").then(r => r.json()).then(({ generated, entries, reps })
     const rows = scale ? all : all.filter(e => e.size === size);
     boards.innerHTML = rows.length ? "" : "<p>no results for this selection</p>";
     if (!rows.length) return;
-    const src = rows.find(e => e.data_repo), sec = document.createElement("section");
-    const link = src ? `<a href="https://huggingface.co/${src.data_repo_type === "dataset" ? "datasets/" : ""}${esc(encodeURI(src.data_repo))}/tree/${encodeURIComponent(src.data_revision ?? "main")}">${esc(data)} (${esc(src.data_repo)})</a>` : esc(data || "unknown");
-    sec.innerHTML = `<h2>${plan ? "plan " + esc(plan) : "all plans"} <span class="dim">· dataset ${link} · ${scale ? "scaling with cells" : esc(size) + " cells"} · ${hid ? "host " + esc(hid) : "all hosts"} · ${rows.length} result${rows.length === 1 ? "" : "s"}, latest versions only</span></h2>
+    const sec = document.createElement("section");
+    sec.innerHTML = `<h2>${plan ? "plan " + esc(plan) : "all plans"} <span class="dim">· dataset ${dataLink(rows.find(e => e.data_repo) ?? rows[0])} · ${scale ? "scaling with cells" : esc(size) + " cells"} · ${hid ? "host " + esc(hid) : "all hosts"} · ${rows.length} result${rows.length === 1 ? "" : "s"}, latest versions only</span></h2>
       <div class="wrap"></div><div class="charts"></div>`;
     boards.append(sec);
     if (scale) return scaling(rows, sec.querySelector(".wrap"));
