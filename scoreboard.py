@@ -9,7 +9,8 @@ that score.py committed, next to the static page that renders it (scoreboard/ind
     ./scoreboard.py ../sc-brrr-results
 
 `entries`: one summary row per scored version; `reps`: per-replicate walltimes and step times,
-for the charts. Only the entry's own records: the reference runs in every job and isn't ranked.
+for the charts. The entry's own records: the reference runs in every job and isn't ranked, only its
+seed-to-seed agreement is kept, as the noise floor (`q`). The page shows the latest version of each entry.
 results.parquet: every record of every result (reference included), long format as collect.py
 writes it, with the result's identity (account, entry, version, plan, host, size, tool, runtime, submitted).
 """
@@ -25,6 +26,27 @@ import yaml
 
 PAGE = Path(__file__).resolve().parent / "scoreboard" / "index.html"
 TIMES = ["walltime_s", "step_walltime_s", "warmup_step_walltime_s"]
+QUALITY = ["ari_ref", "balanced_ari_ref", "nvi_ref", "ari_l1", "balanced_ari_l1", "ari_l2", "balanced_ari_l2",   # specs/metrics.yaml
+           "rerun_ari_seeds", "rerun_ari_same_seed", "rerun_nvi_seeds", "rerun_nvi_same_seed"]
+
+
+def dataset(d):
+    """The dataset of a result dir, without its size: hao2021_10k at size 10k is hao2021."""
+    ids = pl.read_parquet(d / "metrics.parquet", columns=["dataset"])["dataset"].drop_nulls()
+    return ids[0].removesuffix(f"_{d.name}") if len(ids) else None
+
+
+def quality(df, method):
+    """metric -> mean, lo, hi (and split, merge for NVI) of one method. Per-replicate metrics: over the
+    different-seed replicates (the same-seed ones repeat one clustering); rerun_*: over replicate pairs."""
+    attr = lambda k: pl.col("attrs").str.json_path_match(f"$.{k}").cast(pl.Float64)
+    rerun = pl.col("metric").str.starts_with("rerun_")
+    seeds = pl.col("rep").is_not_null() & (pl.col("params").str.json_path_match("$.seed_stride") != "0")
+    q = (df.filter((pl.col("method") == method) & pl.col("metric").is_in(QUALITY) & pl.col("value").is_not_null() & (rerun | seeds))
+           .group_by("metric").agg(
+               mean=pl.col("value").mean(), lo=pl.when(rerun).then(attr("min")).otherwise("value").min(),
+               hi=pl.when(rerun).then(attr("max")).otherwise("value").max(), split=attr("split").mean(), merge=attr("merge").mean()))
+    return {r.pop("metric"): {k: round(x, 4) for k, x in r.items() if x is not None} for r in q.sort("metric").iter_rows(named=True)}
 
 
 def vram_from_trace(d, name):
@@ -49,8 +71,9 @@ def entry(ds, root):
     d = ds[-1]   # the latest run, for what doesn't pool (labels, host, env, commit)
     acct, name, ver, plan, hid, size = d.relative_to(root).parts
     hw = json.loads((d / "manifest.json").read_text()).get("host") or {}
-    df = pl.concat([pl.read_parquet(x / "metrics.parquet").filter(pl.col("method") == name).with_columns(run=pl.lit(x.parts[-4]))
-                    for x in ds], how="diagonal_relaxed")
+    full = pl.concat([pl.read_parquet(x / "metrics.parquet").with_columns(run=pl.lit(x.parts[-4])) for x in ds], how="diagonal_relaxed")
+    df = full.filter(pl.col("method") == name)
+    src = {k: next(iter(full[k].drop_nulls()), None) if k in full.columns else None for k in ("data_repo", "data_repo_type", "data_revision")}
     v = lambda m: df.filter(pl.col("metric") == m)["value"]
     med = lambda m, r=3: None if (x := v(m).median()) is None else round(x, r)
     jobs = [json.loads(a) for a in df.filter(pl.col("metric") == "job_walltime_s")["attrs"]]
@@ -64,6 +87,7 @@ def entry(ds, root):
            "baseline": bool(sub.get("baseline")), "runs": len(ds), "commit": str(sub["repository"]["commit"])[:7],
            "label": sub.get("name"), "tool": sub.get("tool"), "runtime": sub.get("runtime"),
            "device": "+".join(sub.get("requires_capabilities") or ["cpu"]), "size": size, "plan": plan,
+           "dataset": dataset(d), **src, "q": quality(df, name), "q_ref": quality(full, "reference"),
            "host": hid, "cpu_model": hw.get("cpu_model"), "gpu": ", ".join(g["name"] for g in hw.get("gpus") or []) or None,
            "status": "ok" if not bad else "failed: " + ", ".join(sorted({
                "OOM" if a["oom"] else "timeout" if a["timeout"] else f"exit {a['exit']}" for a in bad})),
@@ -94,7 +118,7 @@ def entry(ds, root):
                  .select(c=pl.col("cpu_s") / pl.col("job_walltime_s")) if {"cpu_s", "job_walltime_s"} <= set(df["metric"]) else pl.DataFrame()), "path": str(d.relative_to(root) if len(ds) == 1 else d.parents[3].relative_to(root)),   # a baseline: baselines/<id>
            "submitted": (json.loads(f.read_text()) if (f := d / "score.json").exists() else {}).get("submitted"),
            "scored": json.loads((d / "manifest.json").read_text()).get("ended")}
-    reps = [{"entry": row["entry"], "version": row["version"], "run": r["run"], "size": size, "plan": plan, "host": hid, "rep": r["rep"], "seed": r["seed"],
+    reps = [{"entry": row["entry"], "version": row["version"], "run": r["run"], "size": size, "dataset": row["dataset"], "plan": plan, "host": hid, "rep": r["rep"], "seed": r["seed"],
              "step": r["step"], "value": r["value"]}
             for r in t.filter(pl.col("metric") != "warmup_step_walltime_s").iter_rows(named=True)]
     return row, reps
@@ -102,18 +126,19 @@ def entry(ds, root):
 
 def main(root):
     entries, reps, frames = [], [], []
-    groups = {}   # a submission's result stands alone; a baseline's runs pool per (plan, host, size)
+    groups = {}   # a submission's result stands alone; a baseline's runs pool per (plan, host, size, dataset)
     for f in sorted(root.glob("*/*/*/*/*/*/metrics.parquet")):
         acct, name, ver, plan, hid, size = f.parent.relative_to(root).parts
-        groups.setdefault((acct, name, plan, hid, size) if acct == "baselines" else f.parent, []).append(f.parent)
+        groups.setdefault((acct, name, plan, hid, size, dataset(f.parent)) if acct == "baselines" else f.parent, []).append(f.parent)
+    row_of = {}   # result dir -> its row
     for ds in groups.values():
         e, r = entry(ds, root)
+        row_of |= dict.fromkeys(ds, e)
         entries.append(e)
         reps += r
     for f in sorted(root.glob("*/*/*/*/*/*/metrics.parquet")):
         acct, name, ver, plan, hid, size = f.parent.relative_to(root).parts
-        e = next(x for x in entries if x["entry"] == f"{acct}/{name}" and x["plan"] == plan and x["host"] == hid and x["size"] == size
-                 and (x["baseline"] or x["version"] == ver))
+        e = row_of[f.parent]
         ident = {**{k: e[k] for k in ("entry", "plan", "host", "size", "tool", "runtime", "device", "submitted", "baseline")}, "version": ver}
         frames.append(pl.read_parquet(f).with_columns(
             account=pl.lit(e["entry"].split("/")[0]), **{f"entry_{k}" if k in ("version", "size") else k: pl.lit(v)
