@@ -1,0 +1,22 @@
+# scanpy with the settings that use the job's 8 cores; the plan's scanpy baseline keeps scanpy's defaults
+# (sparse arpack PCA and kNN with n_jobs 1, both on one core). Same module code path, same env, same Leiden.
+# Dense PCA: X'X is one multi-threaded BLAS product, for the price of a dense copy of the matrix.
+name: "scanpy, tuned for 8 cores: omni-scrna/scanpy, dense PCA (covariance eigh) -> kNN (pynndescent, n_jobs 8) -> Leiden (igraph), fused"
+tool: scanpy
+runtime: python
+repository:
+  url: https://github.com/btraven00/sc-brrr
+  commit: 0e5771a8b77bb1c9dd4a041de673a1181eee19ee
+  entrypoint: fuse
+parameters:
+  # TODO: point to omni-scrna/scanpy main once the multicore branch is merged
+  - module: https://github.com/omni-scrna/scanpy@f515256905d18aa273a5efdcefb0bfc93afe2dcc
+    stages: pca=pca.py,knn=knn.py,cluster=cluster.py
+    pca_solver: covariance_eigh
+    pca_dense: "True"
+    pca_dtype: float64
+    pca_blas_threads: 0     # 0: inherit the job's thread limit, 8
+    knn_flavor: umap
+    knn_n_jobs: 8
+    cluster_flavor: igraph
+    cluster_partition_type: RBConfiguration   # required, used only by flavor leidenalg
