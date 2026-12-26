@@ -240,14 +240,18 @@ stages:
         name: "Primary metrics: PCA per-vector error, Recall@k, iLISI + cLISI, NVI against the reference"
         software_environment: scanpy
         repository: {url: https://github.com/btraven00/sc-brrr, commit: 8e0918d, entrypoint: scbrr}
+        # 1,000 query cells, not the report's 10,000: one exact search over all cells per query and graph, ~200 s
+        # per graph at 100k with 10,000. The runtime is generous: a metric job that times out fails the entry.
+        resources: {cores: 1, mem_mb: 6144, runtime: 60}
         parameters:
-          - {tier: primary}
+          - {tier: primary, queries: 1000}
       - id: secondary
         name: "Secondary metrics: subspace, neighbourhood and graph agreement, batch, ARI and bARI against the labels and the reference"
         software_environment: scanpy
         repository: {url: https://github.com/btraven00/sc-brrr, commit: 8e0918d, entrypoint: scbrr}
+        resources: {cores: 1, mem_mb: 6144, runtime: 60}
         parameters:
-          - {tier: secondary}
+          - {tier: secondary, queries: 1000}
 
   # One page over every metric record: report/report.Rmd (primary and secondary tables), rendered by
   # omnibenchmark/omni-quarto-report. Records of the DE track appear in it when they are gathered too.

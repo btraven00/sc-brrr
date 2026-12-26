@@ -272,7 +272,7 @@ def run_and_store(a, plan, phash, acct, name, ver, sub, env, src=None, **score):
     """Run the reference and `name` through the runner, collect, and store the result in the results checkout."""
     hid = host_info()["id"]
     picks = {"picks": {"data": {f"hao2021_{a.size}": "all"}, "pipeline": {"reference": "all", name: "all"},
-                       "metrics": {"n_clusters": "all", "contract": "all", "ari": "all"}}}
+                       "metrics": {m: "all" for m in ("n_clusters", "contract", "ari", "primary", "secondary")}}}
     run_id = f"{acct}-{name}-{ver}-{a.size}-{time.strftime('%Y%m%dT%H%M%S')}"
     tmp = REPO / "runs" / ".score"   # inside the repo: the runner records the plan's path relative to it
     tmp.mkdir(parents=True, exist_ok=True)

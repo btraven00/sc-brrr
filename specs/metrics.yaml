@@ -568,6 +568,26 @@ metrics:
     formula: "the job container's cgroup cpu.stat usage_usec / 1e6"
     source: runner
     status: implemented
+  - id: ipc
+    name: Instructions per cycle
+    group: resources
+    vs: none
+    primary: false
+    higher_is_better: null
+    unit: instructions/cycle
+    formula: "hardware counters of the job's cgroup, read from the host: instructions / cycles, whole job (load and warm-up included). A diagnostic, not a ranking: a job well below the entry's usual value was slowed by its neighbours or by memory"
+    source: runner
+    status: implemented
+  - id: cache_mpki
+    name: Cache misses per 1,000 instructions
+    group: resources
+    vs: none
+    primary: false
+    higher_is_better: null
+    unit: misses/1000 instructions
+    formula: "hardware counters of the job's cgroup: 1000 * cache_misses / instructions (the kernel's generic cache-misses event: which cache level depends on the CPU, so compare within one host)"
+    source: runner
+    status: implemented
   - id: energy_j
     name: Energy to solution
     group: resources

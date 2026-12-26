@@ -1,7 +1,7 @@
 # One R process that runs a module's R stage scripts, unchanged, for the fuser (fuse.py, RHandoff):
 # the R side of its in-memory handoff. Started once per fused run, so packages stay loaded.
 #   Rscript fuse_worker.R REPLY_FD WRITERS READERS     (names comma-separated; cwd: the module)
-# stdin, one command per line, tab-separated:  run <event log> <script> <argv...>  |  flush
+# stdin, one command per line, tab-separated:  run <event log> <script> <argv...>  |  gc  |  flush
 # reply on REPLY_FD, one line, tab-separated:  ok|error  <message>  <kept paths>  <served paths>   (paths: |)
 local({
   a <- base::commandArgs(TRUE)
@@ -66,13 +66,10 @@ local({
         if (requireNamespace("obkit", quietly = TRUE)) obkit::logger_init(file = cmd[2])
         script <- cmd[3]; argv <- cmd[-(1:3)]
         run()
-      } else flush_files()
+      } else if (cmd[1] == "gc") base::gc()
+      else flush_files()
       NULL
     }, error = function(e) gsub("[\t\n]+", " ", conditionMessage(e)))
-    # Free the ended stage's objects before the next one starts: R collects only when it next needs
-    # room, so a dead PCA matrix stayed resident through kNN and clustering (Seurat, 50k: peak 4.9 -> 3.5 GB,
-    # same clusters, ~2 % more time). Inside the stage's timing, as the module would do it itself.
-    base::gc()
     writeLines(paste(if (is.null(msg)) "ok" else "error", if (is.null(msg)) "" else msg,
                      paste(names(memo), collapse = "|"), paste(served, collapse = "|"), "", sep = "\t"), reply_to)
     flush(reply_to)

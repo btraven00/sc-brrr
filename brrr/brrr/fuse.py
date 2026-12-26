@@ -136,6 +136,11 @@ class RHandoff:
     def stage(self, module, script, argv):
         self._call("run", obl._state["log_file"], module / script, *argv)   # the log the phases go to now
 
+    def free(self):
+        """Free the ended stage's objects before the next one starts: R collects only when it next needs
+        room, so a dead PCA matrix stayed resident through kNN and clustering (Seurat, 50k: peak 4.9 -> 3.5 GB)."""
+        self._call("gc")
+
     def flush(self):
         self._call("flush")
 
@@ -249,6 +254,9 @@ def chain(module, stages, params, data, out, name, seed, h, unseeded=()):
                                        f"{TYPES[ids[i - 1]]['handoff']['read']}(): if it reads the file itself, "
                                        "it can't be handed over in memory") from e
                 raise
+        if isinstance(h, RHandoff):
+            with phase("gc"):   # the fuser's own cost (~0.5 s with Seurat loaded): collect.py takes it off the replicate's time
+                h.free()
         if f.exists():
             raise RuntimeError(f"stage {stage} wrote {f.name} itself, not through {t['handoff']['write']}(): can't hand it over in memory")
         if str(f.absolute()) not in h.memo:

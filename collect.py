@@ -67,6 +67,9 @@ def from_manifest(m, out):
         cg = j.get("cgroup") or {}
         yield rec("mem_peak_mb", cg.get("mem_peak_mb"), s)
         yield rec("cpu_s", cg.get("cpu_s"), s)
+        if (hw := cg.get("counters") or {}).get("cycles") and hw.get("instructions"):   # 0: the helper counted nothing
+            yield rec("ipc", round(hw["instructions"] / hw["cycles"], 3), s)
+            yield rec("cache_mpki", round(1000 * hw["cache_misses"] / hw["instructions"], 3), s)
         if (dn := j.get("denet")) and dn.get("samples"):
             yield rec("rss_peak_mb", dn.get("rss_peak_mb"), s)
             if "cuda" in (j.get("capabilities") or []) and dn.get("vram_peak_mb") is not None:  # device-wide: GPU jobs only
@@ -88,7 +91,7 @@ def from_events(path, subject, warm=False):
     `warm`: the whole log is a warm-up (the fuser's .fuse/warmup log)."""
     lines = [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
     staged = any(e["event"].startswith("stage:") for e in lines)  # fused run: only the fuser's phases are steps
-    open_, rep, seeds, span = {}, -1, {}, []
+    open_, rep, seeds, span, gc = {}, -1, {}, [], 0.0
     for e in lines:
         name, ph = e["event"], e["phase"]
         w = warm or name.startswith("warmup:")
@@ -101,16 +104,19 @@ def from_events(path, subject, warm=False):
             span.append(ts(e))
         if ph == "start":
             open_[name] = ts(e)
-            rep += name == "replicate"
+            if name == "replicate":
+                rep, gc = rep + 1, 0.0
             continue
         if name not in open_:
             continue
         dt = round(ts(e) - open_.pop(name), 3)
-        if name == "replicate":
+        if name == "gc" and staged:
+            gc += dt   # the fuser freeing an R stage's memory between stages: not the method's time
+        elif name == "replicate":
             a = e.get("attrs") or {}
             s = a.get("seed", a.get("seeds"))
             seeds[rep] = s if not isinstance(s, dict) else (next(iter(set(s.values()))) if len(set(s.values())) == 1 else None)
-            yield rec("walltime_s", dt, subject, rep)
+            yield rec("walltime_s", round(dt - gc, 3), subject, rep)
         elif name in STEP and w:
             yield rec("warmup_step_walltime_s", dt, subject, step=STEP[name])
         elif name in STEP and "replicate" in open_:
