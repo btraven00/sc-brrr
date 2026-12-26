@@ -3,6 +3,10 @@
 image: localhost/sc-brrr-base:ob-4e3e526-trixie   # needs ob with omnibenchmark#395; ghcr.io/btraven00/sc-brrr-base:ob-<ref> once pull auth is set
 default_mem_mb: 6144     # rules without mem_mb (data, metrics)
 default_runtime: 30      # minutes, rules without runtime
+# Challenge entries, minutes per job by size: 3-4x the scanpy baseline's longer job (6 replicates + warm-up)
+# on this host and image, rounded. Fixed numbers, so that noise in the baseline can't decide an entry's outcome.
+# Scoring host, 2026-12-26: scanpy 59, 125, 216 s. Measure again on another host, or when the baseline or the image changes.
+entry_runtime: {10k: 3, 50k: 8, 100k: 12}
 term_grace_s: 10         # SIGTERM this long before the hard --timeout kill
 conda_cache: runs/.conda   # shared conda envs + package cache, relative to the repo
 data_cache: runs/.hf       # Hugging Face inputs (HF cache layout), mounted read-only; $SC_BRRR_DATA_CACHE wins

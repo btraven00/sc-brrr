@@ -129,13 +129,15 @@ def plan_hash(plan_f):
     return r.stdout.strip().splitlines()[-1][:8]
 
 
-def with_entry(plan, sub, name, path):
+def with_entry(plan, sub, name, path, size):
     """The plan plus the entry in the pipeline stage, under the protocol's values."""
     env = f"sub_{name}"
     plan["software_environments"][env] = {"conda": str(path.with_suffix(".env.yml").relative_to(REPO))}
     pipe = next(st for st in plan["stages"] if st["id"] == "pipeline")
     mod = {k: v for k, v in sub.items() if k not in ("tool", "runtime")}   # labels for the scoreboard, not ob's
+    runtime = yaml.safe_load((REPO / "limits.yaml").read_text())["entry_runtime"][size.split("_")[0]]   # 50k_s2: 50k
     pipe["modules"].append({"id": name, **mod, "software_environment": env,
+                            "resources": {**pipe["resources"], "runtime": runtime},
                             "repository": {"entrypoint": "default", **sub["repository"]},
                             "parameters": [{**o, **PROTOCOL, **arm} for o in sub.get("parameters") or [{}] for arm in ARMS]})
     return plan
@@ -235,7 +237,7 @@ def main():
         done("rejected", why)
     if a.repo:   # after check(): the submission keeps its url, only this run reads the checkout
         sub["repository"]["url"] = str(a.repo.resolve())
-    plan = with_entry(plan, sub, name, path)
+    plan = with_entry(plan, sub, name, path, a.size)
 
     if a.check:
         errs = module(sub)

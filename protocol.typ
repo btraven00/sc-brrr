@@ -123,7 +123,7 @@ One warm-up run (discarded), then 5 timed runs with the same seed. For RQ5, 5 mo
 
 == Failures <failures>
 
-A (method, size) pair *fails* if it runs out of memory, times out, or exits with an error. Phase 0 budget per job: 6 GB RAM, 8 pinned cores, *5 min* for each candidate entry, and *20 min* for the baselines and the untimed reference. By projection, 6 GB holds to about 0.5M cells (`docs/design.typ`); the Phase 1 budget is #tbd[set from the Phase 0 measurements]. Failures are reported as results. A method that fails at one size is not run at larger sizes.
+A (method, size) pair *fails* if it runs out of memory, times out, or exits with an error. Phase 0 budget per job: 6 GB RAM, 8 pinned cores, three to four times the scanpy baseline's job time for each candidate entry (*3, 8 and 12 min* at 10k, 50k and 100k cells on the scoring host; fixed in `limits.yaml`), and *20 min* for the baselines and the untimed reference. By projection, 6 GB holds to about 0.5M cells (`docs/design.typ`); the Phase 1 budget is #tbd[set from the Phase 0 measurements]. Failures are reported as results. A method that fails at one size is not run at larger sizes.
 
 = Variables
 
