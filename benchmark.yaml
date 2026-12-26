@@ -131,7 +131,7 @@ stages:
       - {id: embedding_tsv, path: "{name}_embedding.tsv"}
       - {id: neighbors_h5, path: "{name}_neighbors.h5"}
       - {id: clusters_tsv, path: "{name}_clusters.tsv"}
-    # Phase 0 budget: 6 GB holds to ~0.5M cells (projection in docs/design.typ). Challenge entries
+    # Phase 0 budget: 6 GB, but 16 GB at 100k while we calibrate (limits.yaml, pipeline_mem_mb; score.py sets it). Challenge entries
     # get 3-4x scanpy's time at each size (limits.yaml, entry_runtime; score.py sets it); the reference and the baselines get 20 min (resources below).
     resources: {cores: 8, mem_mb: 6144, runtime: 5}
     modules:

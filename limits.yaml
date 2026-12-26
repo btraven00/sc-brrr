@@ -7,6 +7,10 @@ default_runtime: 30      # minutes, rules without runtime
 # on this host and image, rounded. Fixed numbers, so that noise in the baseline can't decide an entry's outcome.
 # Scoring host, 2026-12-26: scanpy 59, 125, 216 s. Measure again on another host, or when the baseline or the image changes.
 entry_runtime: {10k: 3, 50k: 8, 100k: 12}
+# Memory cap per timed job by size, MB: entries, baselines and the reference alike. 16 GB at 100k is for
+# calibration (2026-12-26): at 6 GB Seurat ran out and bixverse was at the cap, so their real need was hidden.
+# The Phase 0 cut is set from these measurements.
+pipeline_mem_mb: {10k: 6144, 50k: 6144, 100k: 16384}
 term_grace_s: 10         # SIGTERM this long before the hard --timeout kill
 conda_cache: runs/.conda   # shared conda envs + package cache, relative to the repo
 data_cache: runs/.hf       # Hugging Face inputs (HF cache layout), mounted read-only; $SC_BRRR_DATA_CACHE wins

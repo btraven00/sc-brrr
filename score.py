@@ -215,6 +215,10 @@ def main():
         ap.error("give a submission file or --baseline, not both")
     plan = yaml.safe_load(Path(a.plan).read_text())
     phash = plan_hash(a.plan)   # before an entry goes in
+    mem = yaml.safe_load((REPO / "limits.yaml").read_text())["pipeline_mem_mb"][a.size.split("_")[0]]   # 50k_s2: 50k
+    pipe = next(st for st in plan["stages"] if st["id"] == "pipeline")
+    for x in [pipe, *pipe["modules"]]:   # the entry copies the stage's
+        x["resources"] = {**x.get("resources", pipe["resources"]), "mem_mb": mem}
     if not (a.results / ".git").is_dir() and not a.check:
         sys.exit(f"{a.results} is not a git checkout (git init it, or clone the results repo)")
 
