@@ -292,6 +292,9 @@ def run_and_store(a, plan, phash, acct, name, ver, sub, env, src=None, **score):
     subprocess.run([str(REPO / "collect.py"), str(REPO / "runs" / run_id)], check=True)
 
     dst = a.results / acct / name / ver / phash / hid / a.size
+    # a baseline runs every few hours: its clusterings are kept once per plan, host and size
+    if not src and any(dst.parents[3].glob(f"*/{phash}/{hid}/{a.size}/clusters.parquet")):
+        (res / "clusters.parquet").unlink(missing_ok=True)
     shutil.copytree(res, dst)
     # a submission's own file, byte for byte (the freeze compares bytes); a baseline has none: its labels
     if src:

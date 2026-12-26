@@ -6,6 +6,7 @@
 """Gather every metric record of one run into one long table, with its provenance.
 
     ./collect.py runs/<id>     # a runner run  -> runs/<id>/results/metrics.parquet
+                               #    and .../clusters.parquet, every replicate's clustering
     ./collect.py de/out        # a plain `ob run` output dir -> <dir>/metrics.parquet (no runner measurements)
 
 Records (specs/README.md) come from three places, all turned into the same shape:
@@ -171,6 +172,24 @@ def identity(subject, out, nodes, mods):
             "params": f.read_text() if f.exists() else None, "repo": repo, "commit": commit, **row}
 
 
+def clusters(out, seeds):
+    """Every replicate's clustering, one column each (<param hash>_rep<r>_seed<s>), next to cell_id: what
+    per-population metrics need after the run's outputs are deleted. Not the reference's: the results repo
+    keeps its labels already (reference/). None if there are none; a file that doesn't read is left out."""
+    df = None
+    for f in sorted(out.glob("data/*/.*/pipeline/*/.*/rep*/*_clusters.tsv")):
+        node, method, r = f.parent.parent, f.parent.parent.parent.name, int(f.parent.name.removeprefix("rep"))
+        if method == "reference":
+            continue
+        col = f"{node.name.lstrip('.')}_rep{r}_seed{(seeds.get(str(node.relative_to(out))) or {}).get(r)}"
+        try:
+            x = pl.read_csv(f, separator="\t", infer_schema=False).select("cell_id", pl.col("cluster").cast(pl.Categorical).alias(col))
+            df = x if df is None else df.join(x, on="cell_id", how="left", validate="1:1", maintain_order="left")
+        except pl.exceptions.PolarsError as err:   # a broken output is the contract metric's to report, not a reason to lose the result
+            print(f"WARNING {f.relative_to(out)}: clustering not kept ({err})")
+    return df
+
+
 def main(run):
     if (run / ".metadata" / "manifest.json").exists():   # a plain `ob run` output dir
         out, dest = run, run / "metrics.parquet"
@@ -207,6 +226,8 @@ def main(run):
     if unknown:
         print(f"WARNING metrics not in specs/metrics.yaml: {unknown}")
     df.write_parquet(dest)
+    if (c := clusters(out, seeds)) is not None:
+        c.write_parquet(dest.with_name("clusters.parquet"), compression_level=19)
     print(df.group_by("metric", "method").agg(pl.len().alias("n"), pl.col("value").median().alias("median"))
             .sort("metric", "method"))
     print(f"{df.height} records -> {dest}")
