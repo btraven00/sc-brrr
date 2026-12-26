@@ -66,7 +66,7 @@
      1st result: from the job's container starting to the end of the warm-up, a full cold run on the whole input
      (container, environment, imports, load, compilation, one run): what a one-off run pays. Mem: peak RAM + peak VRAM;
      VRAM: peak GPU memory in use, device-wide, for GPU entries. Cores: CPU time over wall time of the job, as the
-     host measures it (8 allowed; load and warm-up included). Growth: RSS added from one replicate to the next, MB per replicate (the module's own report at each replicate's end; a steady climb is a leak). Device comes from the entry's declared capabilities.
+     host measures it (8 allowed; load and warm-up included). IPC: instructions per CPU cycle, and miss/1k: cache misses per 1,000 instructions, over the whole job; not rankings but a check on the times, since "low" marks an entry with a job more than 20 % under its median, so probably slowed from outside. Growth: RSS added from one replicate to the next, MB per replicate (the module's own report at each replicate's end; a steady climb is a leak). Device comes from the entry's declared capabilities.
      Bloat (env size, packages) is shown, not ranked. No fidelity gate yet: every entry is listed; accuracy and stability are below the table.
      Only the latest version of each entry is shown, per plan and host; older ones are in the downloads.
      Every plan is shown together; pick one plan to see only its results. Baselines run on a schedule, and
@@ -86,7 +86,7 @@ const COLS = [
   ["entry", "entry"], ["version", "ver"], ["dataset", "dataset"], ["size", "size / host"], ["status", "status"],
   ["walltime", "time/rep", 3],   // ± sd underneath
   ["pca", "pca", 3], ["knn", "knn", 3], ["cluster", "cluster", 3],
-  ["warmup", "warm-up", 1], ["time_to_result", "1st result", 1], ["mem_mb", "mem MB", 0], ["vram_mb", "VRAM MB", 0], ["cores", "cores", 1], ["growth_mb", "growth MB/rep", 1],
+  ["warmup", "warm-up", 1], ["time_to_result", "1st result", 1], ["mem_mb", "mem MB", 0], ["vram_mb", "VRAM MB", 0], ["cores", "cores", 1], ["ipc", "IPC", 2], ["cache_mpki", "miss/1k", 2], ["growth_mb", "growth MB/rep", 1],
   ["env_mb", "env MB", 0], ["packages", "pkgs", 0], ["n_clusters", "clust", 0], ["contract_failed", "contract", 0],
   ["submitted", "submitted"],   // date; the scoring date underneath
 ];
@@ -134,6 +134,7 @@ function cell(e, [k, , dp], max) {
   if (dp === undefined) return `<td class="dim">${esc(v)}</td>`;
   if (v == null) return `<td class="num dim">–</td>`;
   const w = BARS.has(k) && max[k] ? (100 * v / max[k]).toFixed(1) + "%" : "0%";
+  if (k === "ipc") return `<td class="num" title="median over the entry's jobs; lowest ${e.ipc_min}">${v.toFixed(dp)}${e.ipc_min < 0.8 * v ? `<small class="bad">low ${e.ipc_min.toFixed(dp)}</small>` : ""}</td>`;
   if (k === "walltime") return `<td class="num" style="--w:${w}" title="median of ${e.n} replicates, ± sd">${Number(v).toFixed(dp)}<small>±${e.walltime_sd ?? "–"}</small></td>`;
   return `<td class="num" style="--w:${w}">${Number(v).toFixed(dp)}</td>`;
 }

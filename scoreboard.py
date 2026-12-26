@@ -120,6 +120,7 @@ def entry(ds, root):
                  .pivot(on="metric", index=["subject", "run"], values="value", aggregate_function="first")
                  .filter(pl.col("cpu_s").is_not_null() & (pl.col("job_walltime_s") > 0))
                  .select(c=pl.col("cpu_s") / pl.col("job_walltime_s")) if {"cpu_s", "job_walltime_s"} <= set(df["metric"]) else pl.DataFrame()), "path": str(d.relative_to(root) if len(ds) == 1 else d.parents[3].relative_to(root)),   # a baseline: baselines/<id>
+           "ipc": med("ipc", 2), "ipc_min": None if (x := v("ipc").min()) is None else round(x, 2), "cache_mpki": med("cache_mpki", 2),
            "submitted": (json.loads(f.read_text()) if (f := d / "score.json").exists() else {}).get("submitted"),
            "scored": json.loads((d / "manifest.json").read_text()).get("ended")}
     reps = [{"entry": row["entry"], "version": row["version"], "run": r["run"], "size": size, "dataset": row["dataset"], "plan": plan, "host": hid, "rep": r["rep"], "seed": r["seed"],
