@@ -1,0 +1,21 @@
+# Seurat with FindClusters' own options: Leiden by igraph (leiden_method = "igraph"), 2 iterations as the scanpy arms.
+# PCA, kNN and SNN graph as in seurat 0.2.3 (the defaults). igraph uses the graph's edge weights, which Seurat's
+# leidenbase call drops, so the clusters differ too, not only the time.
+# igraph is pinned to 2.2.3: 2.3.0 to 2.3.4 need cells x cells memory for this call
+# (https://github.com/igraph/rigraph/issues/2626, fixed but not released). Replaces 0.1.0, which worked around that
+# by building the graph outside Seurat.
+name: "Seurat 6, tuned: omni-scrna/seurat, PCA (Gram matrix eigen, centred, unscaled) -> kNN (annoy) + SNN -> Leiden (igraph, weighted, 2 iterations), fused"
+tool: seurat
+runtime: r
+repository:
+  url: https://github.com/btraven00/sc-brrr
+  commit: 10a219da8c5e4cea2771a462089149dcf952ef56
+  entrypoint: fuse
+parameters:
+  # TODO: point to omni-scrna/seurat main once #17 (the kNN stage), fusable-io and leiden-igraph are merged
+  - module: https://github.com/omni-scrna/seurat@575e9e76209d0589f9921e574edd9aa849c4b394
+    stages: pca=pca.R,knn=knn.R,cluster=cluster.R
+    pca_solver: approximate
+    cluster_flavor: leiden
+    cluster_leiden_method: igraph
+    cluster_n_iter: 2
