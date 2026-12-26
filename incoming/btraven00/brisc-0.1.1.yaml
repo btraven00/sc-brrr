@@ -1,0 +1,15 @@
+# brisc (Rust core, Python API): its omni-scrna module's stage scripts, fused: one SingleCell object
+# from PCA to clusters, in one process.
+# 0.1.1: same as 0.1.0, scored again under 16 GB at 100k (calibration) and the trixie base image.
+name: "brisc 0.3.0: omni-scrna/brisc, PCA (centred, unscaled) -> kNN + SNN -> Leiden, fused"
+tool: brisc
+runtime: python
+repository:
+  url: https://github.com/btraven00/sc-brrr
+  commit: 9cb50ec651e6268666dfc1e35dc949d6f1602500
+  entrypoint: fuse
+parameters:
+  # TODO: point to main once omni-scrna/brisc#3 and #4 (on top of it) are merged
+  - module: https://github.com/omni-scrna/brisc@d23d0623f3dc0a94eb654de84369c352e72fc76e
+    stages: pca=pca.py,knn=knn.py,cluster=cluster.py
+    pca_scale: "False"  # centred only, as the reference and the baselines (brisc's default scales genes to unit variance)
