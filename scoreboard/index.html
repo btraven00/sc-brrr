@@ -110,6 +110,15 @@ function fit(pts) {
   const at = n => Math.exp(my + b * (Math.log(n) - mx));
   return { b, at, resid: Math.max(...pts.map(p => Math.abs(p.t / at(p.n) - 1))) };
 }
+// m = m0 + b n by least squares: memory has a fixed part (libraries, runtime), which a power law would bend around.
+function linfit(pts) {
+  if (new Set(pts.map(p => p.n)).size < 3) return null;
+  const mean = v => v.reduce((s, x) => s + x, 0) / v.length;
+  const mx = mean(pts.map(p => p.n)), my = mean(pts.map(p => p.t));
+  const b = mean(pts.map(p => (p.n - mx) * (p.t - my))) / mean(pts.map(p => (p.n - mx) ** 2));
+  const at = n => my + b * (n - mx);
+  return { b, m0: at(0), at, resid: Math.max(...pts.map(p => Math.abs(p.t - at(p.n)) / p.t)) };
+}
 const cellsOf = sz => { const [, n, u] = sz.match(/^([\d.]+)([km]?)/i) ?? [, NaN]; return n * ({ k: 1e3, m: 1e6 }[u?.toLowerCase()] ?? 1); };   // "50k", "50k_s2" -> 50000
 // end of check
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
@@ -297,7 +306,8 @@ function scaling(rows, el) {
   const label = labels(rows), lines = {};
   rows.filter(r => r.status === "ok" && r.walltime > 0).sort((a, b) => a.cells - b.cells).forEach(r => (lines[line(r)] ??= []).push(r));
   const fits = Object.values(lines).map(rs => ({ rs, r: rs[0], who: label(rs[0]),
-    f: Object.fromEntries(STEPS.map(([k]) => [k, fit(rs.filter(r => r[k] > 0).map(r => ({ n: r.cells, t: r[k] })))])) }))
+    f: Object.fromEntries(STEPS.map(([k]) => [k, fit(rs.filter(r => r[k] > 0).map(r => ({ n: r.cells, t: r[k] })))])),
+    mem: linfit(rs.filter(r => r.mem_mb > 0).map(r => ({ n: r.cells, t: r.mem_mb }))) }))
     .filter(l => l.f.walltime).sort((a, b) => a.r.order < b.r.order ? -1 : a.r.order > b.r.order ? 1 : 0);
   if (!fits.length) { el.innerHTML = "<p>no entry with 3 ok sizes in this selection</p>"; return; }
   const pct = v => (100 * v).toFixed(v < 0.1 ? 1 : 0) + "%";
@@ -305,22 +315,32 @@ function scaling(rows, el) {
     every entry with at least 3 ok sizes of the same version, plan and host. b = 1: twice the cells, twice the time. With 3 sizes the
     fit has one degree of freedom, so b describes these runs and has no confidence interval; under it, the largest relative
     residual. Fixed overheads pull b down at small n. Lines stop at the measured range: don't extrapolate them.</p>
-    <div class="c5"></div><div class="wrap"><table class="fit"><thead><tr><th>entry</th><th>version / plan</th><th>host</th><th>dataset</th><th>sizes</th>${STEPS.map(([, h]) => `<th>b, ${h}</th>`).join("")}</tr></thead>
-    <tbody>${fits.map(({ r, rs, f }) => `<tr${r.baseline ? ' class="baseline"' : ""}><td title="${esc(r.entry)}">${esc(r.name)}<small>${esc(r.tool)}</small></td>
+    <div class="c5"></div><div class="wrap"><table class="fit"><thead><tr><th>entry</th><th>version / plan</th><th>host</th><th>dataset</th><th>sizes</th>${STEPS.map(([, h]) => `<th>b, ${h}</th>`).join("")}<th>MB per 1k cells</th><th>fixed MB</th></tr></thead>
+    <tbody>${fits.map(({ r, rs, f, mem }) => `<tr${r.baseline ? ' class="baseline"' : ""}><td title="${esc(r.entry)}">${esc(r.name)}<small>${esc(r.tool)}</small></td>
       <td class="dim">${esc([...new Set(rs.map(x => x.version))].join(", "))}<small>plan ${esc(r.plan)}</small></td><td class="dim">${esc(r.host)}</td><td class="dim">${dataLink(rs.find(x => x.data_repo) ?? r)}</td><td class="dim">${esc(rs.map(x => x.size).join(" "))}</td>
-      ${STEPS.map(([k]) => f[k] ? `<td class="num">${f[k].b.toFixed(2)}<small>max resid ${pct(f[k].resid)}</small></td>` : '<td class="num dim">–</td>').join("")}</tr>`).join("")}</tbody></table></div>`;
-  const pts = fits.flatMap(({ rs, who, f }) => rs.map((r, i) => ({ who, tool: r.tool, size: r.size, cells: r.cells, walltime: r.walltime,
-    fitted: f.walltime.at(r.cells), b: f.walltime.b, end: i === rs.length - 1 })));
+      ${STEPS.map(([k]) => f[k] ? `<td class="num">${f[k].b.toFixed(2)}<small>max resid ${pct(f[k].resid)}</small></td>` : '<td class="num dim">–</td>').join("")}
+      ${mem ? `<td class="num">${(1000 * mem.b).toFixed(1)}<small>max resid ${pct(mem.resid)}</small></td><td class="num">${Math.round(mem.m0)}</td>` : '<td class="num dim">–</td>'.repeat(2)}</tr>`).join("")}</tbody></table></div>
+    <h3>peak memory (RAM + VRAM) by cells · ${esc(rows[0].dataset)}</h3>
+    <p>The highest peak of the entry's jobs at each size, warm-up included, and the straight line m = fixed + slope · n fitted to it:
+    the slope is what each further 1,000 cells cost, the fixed part what the tool needs before any data. Both axes are linear.</p>
+    <div class="c6"></div>`;
+  const points = (k, fitOf) => fits.filter(fitOf).flatMap(l => l.rs.filter(r => r[k] > 0).map((r, i, a) => ({ who: l.who, tool: r.tool, size: r.size, cells: r.cells,
+    [k]: r[k], fitted: fitOf(l).at(r.cells), b: fitOf(l).b, end: i === a.length - 1 })));
+  const pts = points("walltime", l => l.f.walltime), mem = points("mem_mb", l => l.mem).map(p => ({ ...p, perk: 1000 * p.b }));
   const ends = [...new Set(pts.map(p => p.cells))], room = 14 + 6.2 * Math.max(...fits.map(l => l.who.length));
-  embed(el.querySelector(".c5"), { data: { values: pts }, height: 420,
-    encoding: { x: { field: "cells", type: "quantitative", title: "cells, log scale", scale: { type: "log", nice: false }, axis: { values: ends, format: "~s" } },
-                y: { type: "quantitative", title: "time per replicate (s), log scale", scale: { type: "log", nice: false, padding: 12 }, axis: { format: "~g", tickCount: 6 } } },
+  const draw = (sel, values, k, xs, y, slope) => embed(el.querySelector(sel), { data: { values }, height: 420,
+    encoding: { x: { field: "cells", type: "quantitative", axis: { values: ends, format: "~s" }, ...xs },
+                y: { type: "quantitative", ...y } },
     layer: [
       { mark: { type: "line", strokeWidth: 2 }, encoding: { y: { field: "fitted" }, detail: { field: "who" }, color: byTool(rows).color } },
       { mark: { type: "point", filled: true, size: 90, opacity: 1, stroke: "#fbf8ef", strokeWidth: 1 },
-        encoding: { y: { field: "walltime" }, ...byTool(rows), tooltip: [{ field: "who" }, { field: "size" }, { field: "walltime" }, { field: "fitted", format: ".3f" }, { field: "b", format: ".2f" }] } },
-      { transform: [{ filter: "datum.end" }], mark: { type: "text", fontSize: 10, color: MUTE }, encoding: { y: { field: "walltime" }, text: { field: "who" } } }] },
+        encoding: { y: { field: k }, ...byTool(rows), tooltip: [{ field: "who" }, { field: "size" }, { field: k }, { field: "fitted", format: ".4~r" }, slope] } },
+      { transform: [{ filter: "datum.end" }], mark: { type: "text", fontSize: 10, color: MUTE }, encoding: { y: { field: k }, text: { field: "who" } } }] },
     room + 60, place(["right", "top-right", "bottom-right"], room));
+  draw(".c5", pts, "walltime", { title: "cells, log scale", scale: { type: "log", nice: false } },
+    { title: "time per replicate (s), log scale", scale: { type: "log", nice: false, padding: 12 }, axis: { format: "~g", tickCount: 6 } }, { field: "b", format: ".2f" });
+  if (mem.length) draw(".c6", mem, "mem_mb", { title: "cells", scale: { nice: false, zero: true } },
+    { title: "peak memory, RAM + VRAM (MB)", scale: { zero: true } }, { field: "perk", title: "MB per 1k cells", format: ".1f" });
 }
 
 fetch("scoreboard.json").then(r => r.json()).then(({ generated, entries, reps }) => {

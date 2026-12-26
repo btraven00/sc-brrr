@@ -1,7 +1,7 @@
 // node scoreboard/check.js: the page's version comparison, size parsing and power-law fit
 const assert = require("assert"), fs = require("fs");
 const src = fs.readFileSync(__dirname + "/index.html", "utf8").match(/\/\/ scoreboard\/check\.js[^]*?\/\/ end of check/)[0];
-const { newer, latest, fit, cellsOf } = new Function(src + "\nreturn { newer, latest, fit, cellsOf };")();
+const { newer, latest, fit, linfit, cellsOf } = new Function(src + "\nreturn { newer, latest, fit, linfit, cellsOf };")();
 
 assert(newer("0.1.10", "0.1.9") && newer("0.10.0", "0.9.9") && !newer("0.1.9", "0.1.10") && !newer("1.0.0", "1.0.0"));
 const e = (version, size, host = "h", baseline = false) => ({ entry: "a/x", dataset: "d", plan: "p", version, size, host, baseline });
@@ -10,6 +10,8 @@ assert.deepStrictEqual(latest(rows), rows.slice(2));   // no 50k from 0.1.9; the
 
 const f = fit([1e4, 5e4, 1e5].map(n => ({ n, t: 3e-4 * n ** 1.2 })));
 assert(Math.abs(f.b - 1.2) < 1e-9 && f.resid < 1e-9 && Math.abs(f.at(2e4) / (3e-4 * 2e4 ** 1.2) - 1) < 1e-9);
+const m = linfit([1e4, 5e4, 1e5].map(n => ({ n, t: 800 + 0.03 * n })));
+assert(Math.abs(m.b - 0.03) < 1e-9 && Math.abs(m.m0 - 800) < 1e-6 && m.resid < 1e-9);
 assert(fit([{ n: 1, t: 1 }, { n: 1, t: 2 }, { n: 2, t: 2 }]) === null);   // 3 points, 2 sizes
 assert.deepStrictEqual(["10k", "50k_s2", "1.5M"].map(cellsOf), [1e4, 5e4, 1.5e6]);
 console.log("ok");
