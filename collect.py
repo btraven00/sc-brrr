@@ -47,8 +47,8 @@ def ts(e):
 
 
 def warmup_end(path):
-    """Wall-clock end of the warm-up in a job's main event log: the driver's last warmup:* phase,
-    or the fuser's warmup marker. Container and host share the clock."""
+    """Wall-clock end of the warm-up in an event log: the driver's last warmup:* phase, or the end of
+    the fuser's `warmup` phase. Container and host share the clock."""
     end = None
     for line in path.read_text().splitlines():
         if line.strip() and (e := json.loads(line))["phase"] == "end" and \
@@ -78,8 +78,10 @@ def from_manifest(m, out):
         if (c := j.get("creep")):
             yield rec("memory_growth_mb", c["mb_per_replicate"], s, sd=c["sd"], n=c["n"])
         # time to first result: the job's container starting (host) to the warm-up's end, a full
-        # cold run on the whole input: container, env activation, imports, load, compile, one run
-        if j.get("started") and (ev := out / s / "obkit-events.jsonl").is_file() and (we := warmup_end(ev)):
+        # cold run on the whole input: container, env activation, imports, load, compile, one run.
+        # Fused: from the warm-up's own log; the marker in the main log comes after its outputs are written
+        logs = [out / s / d / "obkit-events.jsonl" for d in (".fuse/warmup", ".")]
+        if j.get("started") and (ev := next((f for f in logs if f.is_file()), None)) and (we := warmup_end(ev)):
             yield rec("time_to_result_s", round(we - j["started"], 2), s)
         if (e := envs.get(j.get("env"))):
             yield rec("env_size_mb", e["size_mb"], s, env=j["env"])

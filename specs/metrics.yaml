@@ -56,7 +56,7 @@ metrics:
     primary: false
     higher_is_better: false
     unit: s
-    formula: "the job's container starting (host clock) to the end of the warm-up, which is a full run on the whole input: container start, env activation, imports, load, compilation and one complete run; what a one-off user pays"
+    formula: "the job's container starting (host clock) to the end of the warm-up, which is a full run on the whole input: container start, env activation, imports, load, compilation and one complete run; what a one-off user pays. A fused run's outputs are written after that, outside this time"
     source: runner + driver
     status: implemented
   - id: warmup_step_walltime_s
