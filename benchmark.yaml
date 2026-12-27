@@ -10,6 +10,7 @@ software_backend: conda
 software_environments:
   huggingface: {conda: envs/omni-huggingface.yml}   # the data stage: omnibenchmark/omni-huggingface
   scanpy: {conda: envs/scanpy.linux-64.lock.yml}  # x86-nvidia profile; omni-scrna/scanpy 9f2b818's pixi.lock + python-igraph 1.0 (BUGS.md BUG-1), denet
+  reference: {conda: envs/reference.linux-64.lock.yml}   # scanpy's env + Harmony's C++ core built in double precision
   quarto: {conda: envs/quarto.yml}                 # the report stage: omnibenchmark/omni-quarto-report's env
   rapids: {conda: envs/rapids.linux-64.lock.yml}  # CUDA 13 wheels; omni-scrna/rapids-singlecell ee6c825's pixi.lock + denet
 
@@ -150,6 +151,16 @@ stages:
           # test's power (stability-stats). Seeds 100-119: disjoint from the methods' 0-5.
           - {random_seed: 100, n_components: 50, n_neighbors: 15, resolution: 1.0, replicate: 0, replicates: 20, seed_stride: 1}
 
+      # The same with Harmony (batch: donor) between PCA and the graph, in 64-bit: what a run with an integration
+      # step is compared with. One Harmony seed: its replicates differ in Leiden's seed only.
+      - id: reference_harmony
+        name: "Reference with integration: scanpy PCA (arpack) -> Harmony (64-bit) -> exact kNN -> Leiden (igraph, converged)"
+        software_environment: reference
+        resources: {cores: 8, mem_mb: 6144, runtime: 20}
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 11a3cd3, entrypoint: reference}
+        parameters:
+          - {random_seed: 100, n_components: 50, n_neighbors: 15, resolution: 1.0, replicate: 0, replicates: 20, seed_stride: 1, integrate: harmony, harmony_seed: 0}
+
       # The baselines are omni-scrna modules run unchanged: the brrr fuser (entrypoint `fuse`)
       # runs their PCA, kNN and clustering scripts in one process, after one warm-up, with
       # in-process replicates (rep<r>/ in the output dir). `module` pins the upstream commit;
@@ -214,6 +225,26 @@ stages:
             replicates: 6
             seed_stride: 0
           - {<<: *rsc_timed, random_seed: 1, replicates: 5, seed_stride: 1}
+
+      # The two baselines with Harmony between PCA and kNN (baselines/harmony.py; each library's own, float32).
+      # The baselines above have no integration step: a no-op.
+      - id: scanpy_harmony
+        name: "CPU baseline with integration: scanpy PCA (arpack) -> Harmony (harmonypy) -> kNN (pynndescent) -> Leiden (igraph), fused"
+        software_environment: scanpy
+        resources: *baseline
+        repository: *fuse
+        parameters:
+          - &scanpy_harmony {<<: *scanpy_timed, stages: "pca=pca.py,harmony=harmony.py,knn=knn.py,cluster=cluster.py", harmony_flavor: harmonypy}
+          - {<<: *scanpy_harmony, random_seed: 1, replicates: 5, seed_stride: 1}
+      - id: rsc_harmony
+        name: "GPU baseline with integration: rapids-singlecell PCA (covariance eigh) -> Harmony -> kNN (cuVS brute) -> Leiden (cuGraph, one pass), fused"
+        software_environment: rapids
+        requires_capabilities: [cuda]
+        resources: *baseline
+        repository: *fuse
+        parameters:
+          - &rsc_harmony {<<: *rsc_timed, stages: "pca=pca.py,harmony=harmony.py,knn=knn.py,cluster=cluster_graph.py", harmony_flavor: rapids}
+          - {<<: *rsc_harmony, random_seed: 1, replicates: 5, seed_stride: 1}
 
   # Untimed. One node per size, every pipeline run of that size as a member.
   # The module only knows --name, not the group, so the size lives in the path.

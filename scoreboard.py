@@ -28,6 +28,7 @@ import yaml
 PAGE = Path(__file__).resolve().parent / "scoreboard" / "index.html"
 TIMES = ["walltime_s", "step_walltime_s", "warmup_step_walltime_s"]
 QUALITY = ["ari_ref", "balanced_ari_ref", "nvi_ref", "ari_l1", "balanced_ari_l1", "ari_l2", "balanced_ari_l2",   # specs/metrics.yaml
+           "ilisi", "clisi",
            "rerun_ari_seeds", "rerun_ari_same_seed", "rerun_nvi_seeds", "rerun_nvi_same_seed"]
 
 
@@ -91,14 +92,14 @@ def entry(ds, root):
            "baseline": bool(sub.get("baseline")), "runs": len(ds), "commit": str(sub["repository"]["commit"])[:7],
            "label": sub.get("name"), "tool": sub.get("tool"), "runtime": sub.get("runtime"),
            "device": "+".join(sub.get("requires_capabilities") or ["cpu"]), "size": size, "plan": plan,
-           "dataset": dataset(d), **src, "q": quality(df, name), "q_ref": quality(full, "reference"),
+           "dataset": dataset(d), **src, "q": quality(df, name), "q_ref": quality(full, "reference" if (integ := sub.get("integration", "none")) == "none" else f"reference_{integ}"), "integration": integ,
            "host": hid, "cpu_model": hw.get("cpu_model"), "gpu": ", ".join(g["name"] for g in hw.get("gpus") or []) or None,
            "status": "ok" if not bad else "failed: " + ", ".join(sorted({
                "OOM" if a["oom"] else "timeout" if a["timeout"] else f"exit {a['exit']}" for a in bad})),
            "walltime": med("walltime_s"),
            "walltime_mean": round(w.mean(), 3) if len(w) else None,
            "walltime_sd": round(w.std(), 3) if len(w) > 1 else None, "n": len(w),
-           **steps, "warmup": med("warmup_walltime_s", 2),
+           **{("integration_s" if k == "integration" else k): x for k, x in steps.items()}, "warmup": med("warmup_walltime_s", 2),
            "peak_ram_mb": v("mem_peak_mb").max(), "rss_peak_mb": v("rss_peak_mb").max(),
            # GPU jobs only (device-wide NVML); results from before the metric: from their traces
            "vram_mb": (v("vram_peak_mb").max() if len(v("vram_peak_mb")) else

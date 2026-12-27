@@ -67,7 +67,7 @@
 <a class="ribbon" href="https://github.com/btraven00/sc-brrr/blob/main/docs/challenge/rules.md">contribute!</a>
 <main>
   <h1>sc-brrr scoreboard</h1>
-  <p>PCA → kNN → Leiden on single-cell data, timed on 8 CPU cores, plus a GPU for the GPU entries. Lower is better for every cost.
+  <p>PCA → integration (optional) → kNN → Leiden on single-cell data, timed on 8 CPU cores, plus a GPU for the GPU entries. Lower is better for every cost.
      Click a column to sort. <button id="how">how this is measured</button></p>
   <dialog id="protocol" aria-labelledby="protocol-h">
     <form method="dialog"><button aria-label="close">close</button></form>
@@ -80,6 +80,9 @@
     <p>Accuracy is agreement with a scanpy pipeline built from exact steps: PCA (arpack, 64-bit), exact kNN (scikit-learn, brute force),
        and Leiden (igraph) run until no cell moves, with 20 seeds. It is not timed or ranked, and it is not the scanpy baseline,
        which uses scanpy's defaults (approximate kNN, 2 Leiden iterations). The dashed line is the reference's agreement with itself between seeds.</p>
+    <h3>Integration</h3>
+    <p>Optional. An entry without it builds its graph on the PCA, as if the step did nothing; the baselines come without it and with Harmony
+       (batch: donor). Each is compared with the reference that has the same steps, and only totals with the same steps compare like for like.</p>
     <h3>Times</h3>
     <dl><dt>time/rep</dt><dd>median over the replicates, after the warm-up, ± sd</dd>
       <dt>warm-up</dt><dd>the first full run on the whole input, compilation and GPU start included</dd>
@@ -110,12 +113,12 @@ const COLS = [
   // entry carries tool · runtime · device underneath, version its commit and time its n, as tooltips
   ["entry", "entry"], ["version", "ver"], ["dataset", "dataset"], ["size", "size / host"], ["status", "status"],
   ["walltime", "time/rep", 3],   // ± sd underneath
-  ["pca", "pca", 3], ["knn", "knn", 3], ["cluster", "cluster", 3],
+  ["pca", "pca", 3], ["integration_s", "integr.", 3], ["knn", "knn", 3], ["cluster", "cluster", 3],
   ["warmup", "warm-up", 1], ["time_to_result", "1st result", 1], ["mem_mb", "mem MB", 0], ["vram_mb", "VRAM MB", 0], ["cores", "cores", 1], ["ipc", "IPC", 2], ["cache_mpki", "miss/1k", 2], ["growth_mb", "growth MB/rep", 1],
   ["env_mb", "env MB", 0], ["packages", "pkgs", 0], ["n_clusters", "clust", 0], ["contract_failed", "contract", 0],
   ["submitted", "submitted"],   // date; the scoring date underneath
 ];
-const BARS = new Set(["walltime", "pca", "knn", "cluster", "warmup", "time_to_result", "mem_mb", "vram_mb", "env_mb", "packages"]);
+const BARS = new Set(["walltime", "pca", "integration_s", "knn", "cluster", "warmup", "time_to_result", "mem_mb", "vram_mb", "env_mb", "packages"]);
 // scoreboard/check.js runs the lines from here to "end of check"
 const newer = (a, b) => a.localeCompare(b, "en", { numeric: true }) > 0;   // 0.1.10 > 0.1.9
 const line = e => [e.entry, e.dataset, e.plan, e.host].join(" ");
@@ -160,7 +163,7 @@ function cell(e, [k, , dp], max) {
   const v = e[k];
   if (k === "status") return `<td class="${v === "ok" ? "ok" : "bad"}">${esc(v)}</td>`;
   if (k === "contract_failed") return v == null ? `<td class="dim">–</td>` : `<td class="${v ? "bad" : "ok"}">${v ? v + " failed" : "ok"}</td>`;
-  if (k === "entry") return `<td title="${esc(v)}: ${esc(e.label)}">${esc(e.name)}${e.baseline ? '<span class="tag">baseline</span>' : ""}<small>${[e.tool, e.runtime, e.device].map(x => esc(x ?? "?")).join(" · ")}</small></td>`;
+  if (k === "entry") return `<td title="${esc(v)}: ${esc(e.label)}">${esc(e.name)}${e.baseline ? '<span class="tag">baseline</span>' : ""}<small>${[e.tool, e.runtime, e.device, ...(e.integration === "harmony" ? ["harmony"] : [])].map(x => esc(x ?? "?")).join(" · ")}</small></td>`;
   if (k === "dataset") return `<td class="dim">${dataLink(e)}</td>`;
   if (k === "submitted") return `<td class="dim" title="submitted ${esc(v ?? "?")}, scored ${esc(e.scored)}">${esc(v?.slice(0, 10) ?? "–")}<small>scored ${esc(e.scored?.slice(0, 10))}</small></td>`;
   if (k === "n_clusters") return v == null ? `<td class="num dim">–</td>` :
@@ -236,8 +239,8 @@ function charts(rows, reps, el) {
   const room = 40 + 6.2 * Math.max(...rows.map(r => label(r).length));
   const half = Math.max(160, (el.querySelector(".c1").parentElement.clientWidth - room - 60) / 2);
   const totals = reps.filter(r => r.step === "total").map(r => ({ ...r, who: label(r = row.get(line(r) + r.version)), tool: r.tool }));
-  const steps = timed.flatMap(r => ["pca", "knn", "cluster"].filter(s => r[s] != null)
-    .map((s, i) => ({ who: label(r), step: s, i, value: r[s] })));
+  const steps = timed.flatMap(r => [["pca", "pca"], ["integration", "integration_s"], ["knn", "knn"], ["cluster", "cluster"]].filter(([, k]) => r[k] != null)
+    .map(([step, k], i) => ({ who: label(r), step, i, value: r[k] })));
   if (timed.length) vegaEmbed(el.querySelector(".c1"), { $schema: "https://vega.github.io/schema/vega-lite/v5.json", config: CFG,
     resolve: { scale: { y: "shared", color: "independent" } }, spacing: 28,
     hconcat: [
@@ -253,7 +256,7 @@ function charts(rows, reps, el) {
         encoding: { x: { field: "value", type: "quantitative", title: "median step time (s)", stack: true },
                     y: { ...y, axis: null },   // the left panel's labels serve both
                     // shades, not hues: hues are the tools
-                    color: { field: "step", type: "nominal", title: null, scale: { domain: ["pca", "knn", "cluster"], range: ["#4a463a", "#857d61", "#b8ab82"] },
+                    color: { field: "step", type: "nominal", title: null, scale: { domain: ["pca", "integration", "knn", "cluster"], range: ["#4a463a", "#6d6650", "#968c6a", "#c4b890"] },
                              legend: { orient: "bottom", direction: "horizontal" } },
                     order: { field: "i" },   // pipeline order, not alphabetical
                     tooltip: [{ field: "who" }, { field: "step" }, { field: "value", format: ".3f" }] } }] },
@@ -294,6 +297,9 @@ const QUALITY = [
   ["stability", "each entry against itself: mean and range over pairs of replicates; ● different seeds, ○ same seed", [
     ["run-to-run ARI (different / same seed)", "rerun_ari_seeds", "rerun_ari_same_seed", "rerun_ari_seeds", `ARI, ${ARI}`],
     ["run-to-run NVI (different / same seed)", "rerun_nvi_seeds", "rerun_nvi_same_seed", "rerun_nvi_seeds", `NVI, ${NVI}`]]],
+  ["integration", "the embedding the graph is built on: with no integration step, the PCA. Batch: donor · the dashed line is the reference's own value", [
+    ["iLISI: donors around a cell", "ilisi", null, "ilisi", "effective donors, higher is better"],
+    ["cLISI: cell types around a cell", "clisi", null, "clisi", "effective cell types (L2), 1 is best"]]],
   ["sanity check: agreement with the author labels", "not a ranking: these labels don't separate the tools", [
     ["ARI, coarse labels (L1)", "ari_l1", null, null, `ARI, ${ARI}`], ["balanced ARI, coarse labels (L1)", "balanced_ari_l1", null, null, `balanced ARI, ${ARI}`],
     ["ARI, fine labels (L2)", "ari_l2", null, null, `ARI, ${ARI}`], ["balanced ARI, fine labels (L2)", "balanced_ari_l2", null, null, `balanced ARI, ${ARI}`]]],
@@ -307,7 +313,7 @@ function quality(rows, el) {
     panels = panels.filter(([, m]) => rows.some(r => r.q[m]));
     if (!panels.length) return;
     note += ` · ${esc(rows[0].dataset)}`;
-    const extra = g === 2;   // the labels: secondary, folded
+    const extra = g === QUALITY.length - 1;   // the labels: secondary, folded
     el.insertAdjacentHTML("beforeend", (extra ? `<details><summary>${group} (${note})</summary><div class="charts">` : `<h2>${group} <small>· ${note}</small></h2>`)
       + panels.map(([t, m]) => `<div><h3>${t}</h3><div class="q-${m}"></div></div>`).join("") + (extra ? "</div></details>" : ""));
     panels.forEach(([, m, m2, fl, title]) => {
@@ -335,7 +341,7 @@ function quality(rows, el) {
             { transform: [{ filter: "isValid(datum.floor)" }], mark: { type: "rule", strokeWidth: 1.5, strokeDash: [6, 4], color: MUTE },
               encoding: { x: { ...x, field: "floor" }, y: { ...y, bandPosition: 0 }, y2: { field: "who", bandPosition: 1 }, tooltip: tip } },
             { data: { values: [first] }, mark: { type: "text", baseline: "bottom", fontSize: 10, color: MUTE },
-              encoding: { x: { ...x, field: "floor" }, y: { value: -4 }, text: { value: "exact scanpy, seed to seed" } } }] : []),
+              encoding: { x: { ...x, field: "floor" }, y: { value: -4 }, text: { value: m.endsWith("lisi") ? "exact scanpy" : "exact scanpy, seed to seed" } } }] : []),
           { mark: { type: "text", align: "left", fontSize: 10, color: INK }, encoding: { x: { value: Math.max(120, col - room) + 8 }, text: { field: "text" } } }] },
         { actions: false });
     });
@@ -344,7 +350,7 @@ function quality(rows, el) {
 
 // time against cells: one fitted line per entry, plan and host with 3 or more ok sizes
 function scaling(rows, el) {
-  const STEPS = [["walltime", "total"], ["pca", "pca"], ["knn", "knn"], ["cluster", "cluster"]];
+  const STEPS = [["walltime", "total"], ["pca", "pca"], ["integration_s", "integration"], ["knn", "knn"], ["cluster", "cluster"]];
   const label = labels(rows), lines = {};
   rows.filter(r => r.status === "ok" && r.walltime > 0).sort((a, b) => a.cells - b.cells).forEach(r => (lines[line(r)] ??= []).push(r));
   const fits = Object.values(lines).map(rs => ({ rs, r: rs[0], who: label(rs[0]),

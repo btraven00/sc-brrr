@@ -339,8 +339,8 @@ def ref_cache_key(out, rule, r, image_id):
 
 def ref_dir(out, rule):
     """data_<ds>_<dh>_pipeline_reference_<ph> -> out/data/<ds>/.<dh>/pipeline/reference/.<ph>"""
-    m = re.fullmatch(r"data_(.+)_([0-9a-f]{8})_pipeline_reference_([0-9a-f]{8})", rule)
-    return out / "data" / m.group(1) / f".{m.group(2)}" / "pipeline" / "reference" / f".{m.group(3)}" if m else None
+    m = re.fullmatch(r"data_(.+)_([0-9a-f]{8})_pipeline_(reference(?:_[a-z]+)?)_([0-9a-f]{8})", rule)
+    return out / "data" / m.group(1) / f".{m.group(2)}" / "pipeline" / m.group(3) / f".{m.group(4)}" if m else None
 
 
 PERF_PROBE = """
@@ -518,7 +518,7 @@ def main():
         return out_
     for rule, mod, r in rules(out / "Snakefile"):
         cached, key, rdir = None, None, None
-        if ref_cache and mod == ("pipeline", "reference") and r.get("conda") and (rdir := ref_dir(out, rule)) is not None:
+        if ref_cache and mod[0] == "pipeline" and mod[1].startswith("reference") and r.get("conda") and (rdir := ref_dir(out, rule)) is not None:
             key = ref_cache_key(out, rule, r, manifest["image_id"])
             record, bulk = ref_cache / key, REPO / "runs" / ".ref-store" / key
             runs = sorted((record / "runs").glob("*.json"), key=lambda p: p.stat().st_mtime)

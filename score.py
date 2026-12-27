@@ -59,7 +59,8 @@ ARMS = [{"random_seed": 0, "replicates": 6, "seed_stride": 0},   # same seed: no
 FIXED = set(PROTOCOL) | set(ARMS[0]) | {"replicate"}
 QUEUES = ("incoming", "submissions", "failed")
 CODES = {"ok": 0, "jobs_failed": 10, "rejected": 20, "setup_failed": 30}
-KEYS = {"name", "tool", "runtime", "repository", "requires_capabilities", "parameters"}
+KEYS = {"name", "tool", "runtime", "integration", "repository", "requires_capabilities", "parameters"}
+INTEGRATION = {"none", "harmony"}   # the steps' chains: each is compared with the reference of its own
 RUNTIMES = {"python", "r", "julia", "rust", "cpp", "c", "java", "go", "other"}   # the language the method runs in
 # exact pins: conda `[channel::]name=version[=build]` (or ==), pip `name==version` or a URL at a full commit sha
 CONDA_PIN = re.compile(r"(?:\S+::)?[A-Za-z0-9_.-]+(?:\[[^\]]*\])?\s*==?\s*[0-9][^\s,<>|*!~=]*(?:=[^\s,<>|*]+)?")
@@ -81,6 +82,8 @@ def check(sub, path, plan):
         errs.append(f"tool (the main library: scanpy, rapids-singlecell, ...) must match {ID.pattern}")
     if sub.get("runtime") not in RUNTIMES:
         errs.append(f"runtime must be one of {sorted(RUNTIMES)}")
+    if sub.get("integration", "none") not in INTEGRATION:
+        errs.append(f"integration must be one of {sorted(INTEGRATION)} (none, the default: the graph is built on the PCA)")
     taken = {m["id"] for st in plan["stages"] for m in st.get("modules", [])}
     if m[1] in taken:
         errs.append(f"name {m[1]} is already a module of the plan")
@@ -134,7 +137,7 @@ def with_entry(plan, sub, name, path, size):
     env = f"sub_{name}"
     plan["software_environments"][env] = {"conda": str(path.with_suffix(".env.yml").relative_to(REPO))}
     pipe = next(st for st in plan["stages"] if st["id"] == "pipeline")
-    mod = {k: v for k, v in sub.items() if k not in ("tool", "runtime")}   # labels for the scoreboard, not ob's
+    mod = {k: v for k, v in sub.items() if k not in ("tool", "runtime", "integration")}   # labels for the scoreboard, not ob's
     runtime = yaml.safe_load((REPO / "limits.yaml").read_text())["entry_runtime"][size.split("_")[0]]   # 50k_s2: 50k
     pipe["modules"].append({"id": name, **mod, "software_environment": env,
                             "resources": {**pipe["resources"], "runtime": runtime},
@@ -193,6 +196,8 @@ def done(outcome, reason, **kw):
 # their labels can't come from a submission file. Device is the module's requires_capabilities.
 BASELINES = {"rsc": {"tool": "rapids-singlecell", "runtime": "python"},
              "scanpy": {"tool": "scanpy", "runtime": "python"},
+             "rsc_harmony": {"tool": "rapids-singlecell", "runtime": "python", "integration": "harmony"},
+             "scanpy_harmony": {"tool": "scanpy", "runtime": "python", "integration": "harmony"},
              # approximate GPU kNN (cuVS); in a local plan for now, not in benchmark.yaml
              "rsc-cagra": {"tool": "rapids-singlecell", "runtime": "python"},
              "rsc-nn-descent": {"tool": "rapids-singlecell", "runtime": "python"}}
@@ -271,7 +276,8 @@ def main():
 def run_and_store(a, plan, phash, acct, name, ver, sub, env, src=None, **score):
     """Run the reference and `name` through the runner, collect, and store the result in the results checkout."""
     hid = host_info()["id"]
-    picks = {"picks": {"data": {f"hao2021_{a.size}": "all"}, "pipeline": {"reference": "all", name: "all"},
+    ref = "reference" if sub.get("integration", "none") == "none" else f"reference_{sub['integration']}"
+    picks = {"picks": {"data": {f"hao2021_{a.size}": "all"}, "pipeline": {ref: "all", name: "all"},
                        "metrics": {m: "all" for m in ("n_clusters", "contract", "ari", "primary", "secondary")}}}
     run_id = f"{acct}-{name}-{ver}-{a.size}-{time.strftime('%Y%m%dT%H%M%S')}"
     tmp = REPO / "runs" / ".score"   # inside the repo: the runner records the plan's path relative to it

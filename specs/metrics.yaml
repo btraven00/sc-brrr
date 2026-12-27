@@ -178,7 +178,7 @@ metrics:
     primary: true
     higher_is_better: false
     unit: "[1, labels]"
-    formula: "clisi: median over the query cells of the effective number of labels among the 90 nearest cells of the corrected embedding (1 = labels separated); attrs.uncorrected on the run's own PCA; integrated runs only; judged with ilisi, as a pair"
+    formula: "clisi: median over the query cells of the effective number of labels among the 90 nearest cells of the embedding the graph is built on (1 = labels separated): the corrected one, or the PCA of a run with no integration step (a no-op); attrs.uncorrected: an integrated run's own PCA; judged with ilisi, as a pair"
     source: metrics
     status: implemented
   - id: ari_ref
@@ -251,7 +251,7 @@ metrics:
     primary: true
     higher_is_better: true
     unit: "[1, batches]"
-    formula: "ilisi: median over the query cells of the effective number of batches among the 90 nearest cells of the corrected embedding; attrs.uncorrected on the run's own PCA; integrated runs only; judged with clisi, as a pair"
+    formula: "ilisi: median over the query cells of the effective number of batches among the 90 nearest cells of the embedding the graph is built on: the corrected one, or the PCA of a run with no integration step (a no-op); attrs.uncorrected: an integrated run's own PCA; judged with clisi, as a pair"
     source: metrics
     status: implemented
   - id: nvi_ref
@@ -331,7 +331,7 @@ metrics:
     primary: false
     higher_is_better: false
     unit: "[0, 1]"
-    formula: "pcr_batch: share of the corrected embedding's variance that the batch explains; attrs.uncorrected on the run's own PCA; integrated runs only"
+    formula: "pcr_batch: share of the variance that the batch explains, in the embedding the graph is built on (as ilisi); attrs.uncorrected: an integrated run's own PCA"
     source: metrics
     status: implemented
   - id: graph_connectivity

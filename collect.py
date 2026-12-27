@@ -35,7 +35,8 @@ REPO = Path(__file__).resolve().parent
 CATALOG = {m["id"]: m for m in yaml.safe_load((REPO / "specs" / "metrics.yaml").read_text())["metrics"]}
 # step phases: the driver's (pca, knn, cluster), the fuser's (stage:<name>), the old fuse.py's (nng, clust)
 STEP = {"pca": "pca", "knn": "knn", "cluster": "cluster", "nng": "knn", "clust": "cluster",
-        "stage:pca": "pca", "stage:knn": "knn", "stage:cluster": "cluster"}
+        "stage:pca": "pca", "stage:knn": "knn", "stage:cluster": "cluster",
+        "stage:harmony": "integration", "integrate": "integration"}
 
 
 def rec(metric, value, subject, rep=None, **attrs):
@@ -181,7 +182,7 @@ def clusters(out, seeds):
     df = None
     for f in sorted(out.glob("data/*/.*/pipeline/*/.*/rep*/*_clusters.tsv")):
         node, method, r = f.parent.parent, f.parent.parent.parent.name, int(f.parent.name.removeprefix("rep"))
-        if method == "reference":
+        if method.startswith("reference"):
             continue
         col = f"{node.name.lstrip('.')}_rep{r}_seed{(seeds.get(str(node.relative_to(out))) or {}).get(r)}"
         try:

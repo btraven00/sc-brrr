@@ -21,8 +21,9 @@ What a run is compared with:
   driver does not: runs without them get no PCA metrics.
 - Neighbour search: exact search on the embedding the run's graph was built on (the corrected one
   if there is one), for a fixed sample of query cells (--queries, seed 0).
-- Integration (runs with {name}_corrected.tsv, inputs with obs["batch"]): reported per run; the
-  comparison with the reference's values is the collector's.
+- Integration (inputs with obs["batch"]): iLISI, cLISI and PCR batch of the embedding the graph was built on,
+  for every run: one without an integration step is integrated by a no-op, and its values are the starting point.
+  The comparison with the reference's values is the collector's.
 - Clustering, and the embedding and graph comparisons: the reference of the run's own chain, i.e.
   the member whose module id starts with `reference` and that is integrated iff the run is.
 
@@ -241,11 +242,12 @@ def main():
                         rec("pca_error", run.digest("loadings.tsv"), pca_error)
                     rec("recall_at_15", run.digest(run.searched_kind, "neighbors.h5"),
                         lambda: (mean(M.recall_at_k(run.searched, run.knn(queries, k), k)), {"k": k, "queries": len(queries)}))
-                    if run.integrated and batches is not None:
+                    if batches is not None:   # no integration step: the no-op, scored on the run's PCA
                         for metric, fn, part in (("ilisi", M.ilisi, batches), ("clisi", M.clisi, labels)):
-                            rec(metric, run.digest("corrected.tsv", "embedding.tsv"), lambda fn=fn, part=part: (
-                                float(np.median(fn(run.corrected, part, queries))),
-                                {"uncorrected": float(np.median(fn(run.embedding, part, queries))), "queries": len(queries)}))
+                            rec(metric, run.digest(run.searched_kind, "embedding.tsv"), lambda fn=fn, part=part: (
+                                float(np.median(v := fn(run.searched, part, queries))),
+                                {"mean": float(np.mean(v)), "queries": len(queries), "integrated": run.integrated}
+                                | ({"uncorrected": float(np.median(fn(run.embedding, part, queries)))} if run.integrated else {})))
                     if ref:
                         def nvi_ref():
                             v = [M.nvi(s.clusters, run.clusters) for s in ref_seeds]
@@ -277,9 +279,10 @@ def main():
                 for level, truth in levels.items():
                     rec(f"ari_{level}", run.digest("clusters.tsv"), lambda truth=truth: float(adjusted_rand_score(truth.values, run.clusters.values)))
                     rec(f"balanced_ari_{level}", run.digest("clusters.tsv"), lambda truth=truth: float(M.balanced_ari(truth, run.clusters, min_cells=50)))
-                if run.integrated and batches is not None:
-                    rec("pcr_batch", run.digest("corrected.tsv", "embedding.tsv"),
-                        lambda: (float(M.pcr_batch(run.corrected, batches)), {"uncorrected": float(M.pcr_batch(run.embedding, batches))}))
+                if batches is not None:
+                    rec("pcr_batch", run.digest(run.searched_kind, "embedding.tsv"),
+                        lambda: (float(M.pcr_batch(run.searched, batches)), {"integrated": run.integrated}
+                                 | ({"uncorrected": float(M.pcr_batch(run.embedding, batches))} if run.integrated else {})))
                 if ref:
                     rd = ref0.digest("embedding.tsv")
                     rec("pca_neighbourhood_agreement", run.digest("embedding.tsv") + rd,
