@@ -143,7 +143,7 @@ stages:
         name: "Reference: scanpy PCA (arpack) -> exact kNN (sklearn brute force) -> Leiden (igraph, converged)"
         software_environment: scanpy
         resources: {cores: 8, mem_mb: 6144, runtime: 20}
-        repository: {url: https://github.com/btraven00/sc-brrr, commit: 11a3cd3, entrypoint: reference}
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 81c6839, entrypoint: reference}
         parameters:
           # 20 Leiden seeds as in-process replicates on one exact graph (one parameter set: ob's
           # gather `expose` takes one reference per group). Their spread (rerun_ari_seeds) is
@@ -157,7 +157,7 @@ stages:
         name: "Reference with integration: scanpy PCA (arpack) -> Harmony (64-bit) -> exact kNN -> Leiden (igraph, converged)"
         software_environment: reference
         resources: {cores: 8, mem_mb: 6144, runtime: 20}
-        repository: {url: https://github.com/btraven00/sc-brrr, commit: 11a3cd3, entrypoint: reference}
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 81c6839, entrypoint: reference}
         parameters:
           - {random_seed: 100, n_components: 50, n_neighbors: 15, resolution: 1.0, replicate: 0, replicates: 20, seed_stride: 1, integrate: harmony, harmony_seed: 0}
 
@@ -174,7 +174,7 @@ stages:
         name: "CPU baseline: omni-scrna/scanpy, PCA (arpack) -> kNN (pynndescent) -> Leiden (igraph), fused"
         software_environment: scanpy
         resources: &baseline {cores: 8, mem_mb: 6144, runtime: 20}   # baselines: 20 min, not the entries' limit
-        repository: &fuse {url: https://github.com/btraven00/sc-brrr, commit: 11a3cd3, entrypoint: fuse}
+        repository: &fuse {url: https://github.com/btraven00/sc-brrr, commit: 81c6839, entrypoint: fuse}
         parameters:
           # 6 same-seed replicates: nondeterminism, and the timed runs.
           - &scanpy_timed
@@ -270,7 +270,7 @@ stages:
       - id: primary
         name: "Primary metrics: PCA per-vector error, Recall@k, iLISI + cLISI, NVI against the reference"
         software_environment: scanpy
-        repository: {url: https://github.com/btraven00/sc-brrr, commit: 8e0918d, entrypoint: scbrr}
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 81c6839, entrypoint: scbrr}
         # 1,000 query cells, not the report's 10,000: one exact search over all cells per query and graph, ~200 s
         # per graph at 100k with 10,000. The runtime is generous: a metric job that times out fails the entry.
         resources: {cores: 1, mem_mb: 6144, runtime: 60}
@@ -279,7 +279,7 @@ stages:
       - id: secondary
         name: "Secondary metrics: subspace, neighbourhood and graph agreement, batch, ARI and bARI against the labels and the reference"
         software_environment: scanpy
-        repository: {url: https://github.com/btraven00/sc-brrr, commit: 8e0918d, entrypoint: scbrr}
+        repository: {url: https://github.com/btraven00/sc-brrr, commit: 81c6839, entrypoint: scbrr}
         resources: {cores: 1, mem_mb: 6144, runtime: 60}
         parameters:
           - {tier: secondary, queries: 1000}
